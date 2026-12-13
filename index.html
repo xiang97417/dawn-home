@@ -30,6 +30,12 @@
     <div class="gameTitle">🌅 曙光家園</div>
     <div class="barRow"><span>❤️ 生命</span><div class="bar"><div id="hpFill"></div></div><b id="hpText">100</b></div>
     <div class="barRow"><span>🍗 飽食</span><div class="bar hunger"><div id="hungerFill"></div></div><b id="hungerText">100</b></div>
+    <div class="barRow"><span>💧 口渴</span><div class="bar thirst"><div id="thirstFill"></div></div><b id="thirstText">100</b></div>
+    <div class="barRow"><span>🚽 廁所</span><div class="bar toilet"><div id="toiletFill"></div></div><b id="toiletText">100</b></div>
+    <div class="barRow"><span>🛁 清潔</span><div class="bar hygiene"><div id="hygieneFill"></div></div><b id="hygieneText">100</b></div>
+    <div class="barRow"><span>😴 精力</span><div class="bar energy"><div id="energyFill"></div></div><b id="energyText">100</b></div>
+    <div class="barRow"><span>🏃 體力</span><div class="bar stamina"><div id="staminaFill"></div></div><b id="staminaText">100</b></div>
+    <div id="bodyStatus">😊 身體狀況良好</div>
     <div id="clock">☀️ 第 1 天 08:00</div>
     <div id="roomLabel"></div>
     <div id="saveLabel"></div>
@@ -50,6 +56,28 @@
       <div id="indicatorRow"><span id="indL">◀</span><span id="camModeLabel">第三人稱</span><span id="indR">▶</span></div>
     </div>
   </div>
+  <div id="navHud" class="hidden">
+    <div id="navArrow">⬆️</div>
+    <div id="navMain"><div id="navInstruction">導航</div><div id="navSub"></div></div>
+    <button id="navCancel" title="取消導航">✕</button>
+  </div>
+  <div id="cockpitHud" class="hidden">
+    <div id="inCarNav">
+      <div class="cockpitTitle">🧭 車內導航機</div>
+      <canvas id="navScreen" width="520" height="340"></canvas>
+      <div id="navScreenText">按 M 開大地圖，點目的地開始導航</div>
+    </div>
+    <div id="clusterBox">
+      <canvas id="clusterCanvas" width="640" height="330"></canvas>
+      <div id="warningLights"></div>
+      <div id="cockpitBtns">
+        <button id="btnEngine">⏻ 引擎</button>
+        <button id="btnSeatbelt">安全帶</button>
+        <button id="btnHazard">⚠️ 雙黃燈</button>
+        <button id="btnRepair">🔧 維修</button>
+      </div>
+    </div>
+  </div>
   <div id="driveTouch" class="hidden">
     <div class="driveSide">
       <button id="btnSteerL">◀</button><button id="btnSteerR">▶</button>
@@ -64,7 +92,9 @@
   <div id="mapPanel" class="panel mapPanel hidden">
     <h3>🗺️ 大地圖</h3>
     <canvas id="bigMap" width="640" height="640"></canvas>
-    <div id="mapLegend">⭐ 你　💗 夥伴　🏠 營火／家　🚙 車庫停車區　🌱 菜園　📦 補給箱　🔫 工作台　⛽ 加油站</div>
+    <div id="mapLegend">⭐ 你　💗 夥伴　🏠 營火／家　🚙 車庫停車區　🌱 菜園　📦 補給箱　🔫 工作台　⛽ 加油站<br>🧭 <b>點地圖任意位置</b>，或選下面地點，就會規劃沿道路的導航路線</div>
+    <div id="navPoiList"></div>
+    <div id="navMapStatus"></div>
     <button class="wideBtn" data-close="mapPanel">關閉（M）</button>
   </div>
 
@@ -105,7 +135,7 @@
 
   <div id="garagePanel" class="panel widePanel hidden">
     <h3>🚙 車庫・選車／改裝</h3>
-    <p class="panelNote">家園停車區可以選車、解鎖新車、烤漆和改裝，材料都很便宜。改裝外觀和儲物擴充都會存檔，夥伴也看得到。</p>
+    <p class="panelNote">停車區選汽車／機車／卡車，東邊碼頭選遊艇，南邊機棚選小飛機。解鎖、烤漆、改裝材料都很便宜；按 U 維修保養，M 大地圖導航。改裝和儲物都會存檔，夥伴也看得到。</p>
     <div id="garageTabs"></div>
     <div id="vehicleList"></div>
     <h4 class="garageH">🎨 烤漆</h4>
@@ -113,6 +143,20 @@
     <h4 class="garageH">🔧 改裝（目前選的車）</h4>
     <div id="modList"></div>
     <button class="wideBtn" data-close="garagePanel">關閉（P）</button>
+  </div>
+
+  <div id="bodyPanel" class="panel widePanel hidden">
+    <h3>🧍 身體狀態</h3>
+    <p class="panelNote">吃喝拉撒、洗澡、健身、睡覺都要顧，但速率很寬容。健身等級高，體力、跑速和背包空間都會變好。</p>
+    <div id="bodyList"></div>
+    <button class="wideBtn" data-close="bodyPanel">關閉（O）</button>
+  </div>
+
+  <div id="repairPanel" class="panel widePanel hidden">
+    <h3>🔧 車輛維修／保養</h3>
+    <p class="panelNote" id="repairNote"></p>
+    <div id="repairList"></div>
+    <button class="wideBtn" data-close="repairPanel">關閉（U）</button>
   </div>
 
   <div id="gardenPanel" class="panel widePanel hidden">
@@ -148,6 +192,14 @@
       <p>地圖會隨機出現補給箱、食物、彈藥、改裝零件箱，靠近按 E 撿；撿完過幾分鐘會在別處刷新。</p>
       <p>背包滿了就走到機車／汽車／卡車旁按 T，把東西搬上車：機車空間最小、汽車中等、卡車最大。雙人同房間可共用車上儲物。</p>
       <p><b>V</b> 第一/第三人稱駕駛視角（歐卡式駕駛艙）　<b>L</b> 車燈　<b>Z/X</b> 方向燈　<b>F</b>（駕駛中）喇叭</p>
+      <p><b>🧭 導航</b>：按 <b>M</b> 開大地圖，點地圖或選地點（家／小鎮／湖／加油站／菜園／夥伴），小地圖和車內大導航機都會顯示路線、轉彎提示、距離和預計時間。</p>
+      <p><b>🚗 儀表板</b>：時速、轉速、油量、水溫、電瓶、里程和故障燈都在駕駛艙大儀表。故障燈亮就按 <b>U</b> 看維修：車庫／加油站便宜修好，路上可用維修包應急。撞車、越野、拉高轉速、機油太少都會讓車變差，記得保養。</p>
+      <p><b>Enter</b> 發動／熄火　<b>Y</b> 安全帶　<b>U</b> 維修保養</p>
+      <p><b>🛥️ 遊艇</b>：東邊海灣碼頭上船，W/S 油門桿、A/D 舵、V 駕駛艙大導航機，停船按 F 甲板釣魚。儀表有節速、轉速、羅盤、水深、油量和故障燈。</p>
+      <p><b>🛩️ 小飛機</b>：南邊小機場跑道，W 加油門、↓ 拉機頭起飛、A/D 傾斜轉彎、F 襟翼、G 起落架。儀表有空速、姿態儀、高度、升降、航向和失速警告，飛法很寬容。</p>
+      <p><b>🩹 受傷</b>：摔傷、車禍、野豬衝撞、狼／熊攻擊會流血、骨折、燒傷，走路變慢還掉血。工作台便宜做繃帶／夾板／藥膏藥丸，按 O 治療。先蓋一張床，出事會在床上醒來，背包掉原地 1 小時（地圖 🎒），夥伴能幫你撿。</p>
+      <p><b>⚠️ 拋錨</b>：車／遊艇／飛機久沒保養可能半路故障（故障燈先警告）。飛機引擎故障滑翔迫降，遊艇漏水 150 秒內用維修包修，車子熄火按 U 修。</p>
+      <p><b>🧍 身體</b>：按 <b>O</b> 看身體狀態。Q 吃東西、喝水瓶解渴，家裡有浴室（廁所／淋浴／洗手台）和健身角（跑步機／臥推／啞鈴），也能自己蓋。太渴、憋太久、太髒、太累會掉體力和血，記得照顧自己。</p>
       <p><b>B</b> 建造模式　<b>1–8</b> 選建材　<b>R</b> 旋轉　<b>滑鼠點擊／放置鍵</b> 放置</p>
       <p><b>H</b> 說明　<b>N</b> 靜音</p>
       <p>手機：左搖桿移動，右側按鈕互動／射擊，拖曳右半畫面轉鏡頭。</p>
@@ -174,6 +226,9 @@
     <button id="btnGarage" title="車庫選車/改裝 (P)">🚙</button>
     <button id="btnGarden" title="家園菜園 (J)">🌱</button>
     <button id="btnCam" title="第一/第三人稱視角 (V)">📷</button>
+    <button id="btnNav" title="導航／大地圖 (M)">🧭</button>
+    <button id="btnRepairTop" title="車輛維修 (U)">🔧</button>
+    <button id="btnBody" title="身體狀態 (O)">🧍</button>
     <button id="btnWeapon" title="切換武器 (7)">🏹</button>
     <button id="btnHelp" title="說明 (H)">？</button>
   </div>

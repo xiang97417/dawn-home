@@ -14,6 +14,10 @@ const dist2D = (a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const WORLD_R = 258; // 大地圖: ~2.4x the old radius, ~5.7x the area
 const LAKE = {x:42,z:30,r:21};
 const POND = {x:-168,z:128,r:24}; // 第二個湖（西邊）
+const SEA = {x:218,z:52,r:62}; // 東邊海灣：大遊艇出海
+const DOCK_POS={x:166,z:52}; // 海灣碼頭
+const RUNWAY={x:-30,z:216,len:150,wid:14,ang:0}; // 南邊小機場跑道（東西向）
+const HANGAR_POS={x:-86,z:196};
 const ZONES = [
   {id:'home',  name:'🏠 湖邊家園', x:0,    z:0,    r:58,  color:'rgba(124,180,90,.55)'},
   {id:'lake',  name:'🎣 明鏡湖',   x:42,   z:30,   r:34,  color:'rgba(61,143,196,.55)'},
@@ -23,10 +27,12 @@ const ZONES = [
   {id:'town',  name:'🏘️ 小鎮遺跡', x:152,  z:142,  r:62,  color:'rgba(190,160,110,.55)'},
   {id:'pond',  name:'🦆 蘆葦湖',   x:-168, z:128,  r:58,  color:'rgba(80,160,190,.5)'},
   {id:'meadow',name:'🌾 南邊牧場', x:-38,  z:168,  r:66,  color:'rgba(190,200,110,.45)'},
+  {id:'sea',   name:'⛵ 曙光海灣', x:218,  z:52,   r:62,  color:'rgba(40,120,190,.55)'},
+  {id:'airport',name:'🛩️ 小機場',  x:-30,  z:210,  r:52,  color:'rgba(160,170,190,.45)'},
 ];
 const BENCHES = [{x:7.5,z:9.5,name:'家園工作台'},{x:146,z:136,name:'小鎮工作台'}];
 const SAVE_KEY = 'dawn-home-save-v1'; // key kept across versions: updates never wipe it
-const SAVE_VERSION = 5;
+const SAVE_VERSION = 6;
 const AUTH_KEY = 'dawn-home-auth-v1';
 
 // ---------- weapons (造槍: materials are deliberately cheap/abundant) ----------
@@ -60,7 +66,12 @@ const ITEM_DEFS = {
   grilledFish:{name:'烤魚',icon:'🍽️',cat:'食物',stack:20,desc:'香噴噴的熟食',food:{hunger:48}},
   stew:{name:'燉肉',icon:'🍲',cat:'食物',stack:20,desc:'暖胃又補生命',food:{hunger:70,hp:15}},
   seed:{name:'種子',icon:'🌱',cat:'材料',stack:50,desc:'在家園菜園種植蔬菜；撿箱子、收成也會掉'},
-  part:{name:'改裝零件',icon:'⚙️',cat:'材料',stack:50,desc:'地圖隨機補給箱掉落，改裝車輛很好用'},
+  part:{name:'改裝零件',icon:'⚙️',cat:'材料',stack:50,desc:'地圖隨機補給箱掉落，改裝和修車都很好用'},
+  repairKit:{name:'維修包',icon:'🧰',cat:'材料',stack:10,desc:'路上應急修車：引擎、輪胎、電瓶、煞車都能先處理'},
+  waterBottle:{name:'水瓶',icon:'💧',cat:'食物',stack:10,desc:'喝水解渴；湖邊、洗手台可免費裝滿'},
+  bandage:{name:'繃帶',icon:'🩹',cat:'醫療',stack:10,desc:'止血：治療流血傷口'},
+  splint:{name:'夾板',icon:'🦴',cat:'醫療',stack:5,desc:'固定骨折，恢復走路速度'},
+  medicine:{name:'藥膏藥丸',icon:'💊',cat:'醫療',stack:10,desc:'治燒傷、回血止痛'},
   tomato:{name:'番茄',icon:'🍅',cat:'食物',stack:20,desc:'菜園收成，可直接吃或煮蔬菜湯',food:{hunger:20,hp:4}},
   cabbage:{name:'高麗菜',icon:'🥬',cat:'食物',stack:20,desc:'菜園收成，可直接吃或煮蔬菜湯',food:{hunger:22}},
   carrot:{name:'紅蘿蔔',icon:'🥕',cat:'食物',stack:20,desc:'菜園收成，脆甜好吃',food:{hunger:18,hp:3}},
@@ -77,7 +88,7 @@ const BACKPACK_TIERS = [
   {name:'遠征大背包',slots:40,cost:{wood:12,iron:3,hide:2}},
   {name:'家園巨型背包',slots:60,cost:{wood:20,iron:6,hide:4}},
 ];
-const VEHICLE_STORAGE_SLOTS = {moto:40,car:100,truck:240};
+const VEHICLE_STORAGE_SLOTS = {moto:40,car:100,truck:240,boat:180,plane:60};
 const VEHICLE_STORAGE_BONUS = [0,20,50,100]; // 改裝儲物擴充 lv0-3
 // ---------- 選車 / 改裝 ----------
 const VEHICLE_MODELS = {
@@ -94,6 +105,16 @@ const VEHICLE_MODELS = {
     {id:'street',name:'街車',icon:'🏍️',color:0x23262e,desc:'帥氣街頭風',cost:{iron:6,part:1},style:'street',speed:1.08},
     {id:'cruiser',name:'美式巡航',icon:'🏍️',color:0x7a2e2e,desc:'鍍鉻低座，慢慢巡航',cost:{iron:10,hide:2,part:2},style:'cruiser'},
     {id:'dirt',name:'越野機車',icon:'🏍️',color:0x2e9e5b,desc:'高擋泥板，山路不怕',cost:{iron:8,part:3},style:'dirt'},
+  ],
+  boat:[
+    {id:'yacht',name:'大遊艇',icon:'🛥️',color:0xf2f0ea,desc:'雙層甲板，海灣兜風釣魚',style:'yacht'},
+    {id:'sailboat',name:'帆船遊艇',icon:'⛵',color:0x2e6fb7,desc:'白帆浪漫，慢慢巡航',cost:{wood:16,hide:4,part:2},style:'sail'},
+    {id:'fishingBoat',name:'漁船',icon:'🎣',color:0x3e7d5a,desc:'甲板釣魚超方便',cost:{wood:12,iron:6},style:'fishing'},
+  ],
+  plane:[
+    {id:'cessna',name:'小飛機',icon:'🛩️',color:0xf2f0ea,desc:'高翼小飛機，好飛好降落',style:'cessna'},
+    {id:'seaplane',name:'水上飛機',icon:'✈️',color:0xffd166,desc:'浮筒帥氣，跑道水面都能降',cost:{iron:12,part:4},style:'seaplane'},
+    {id:'biplane',name:'雙翼復古機',icon:'🛫',color:0xc23b3b,desc:'復古雙翼，兜風拍照',cost:{wood:14,hide:3,part:3},style:'biplane'},
   ],
   truck:[
     {id:'box',name:'廂型貨車',icon:'🚛',color:0x2e7d6b,desc:'經典大貨櫃，載好載滿',style:'box'},
@@ -132,9 +153,41 @@ function cleanMods(raw){
   return out;
 }
 const cleanVehicleSel=raw=>({car:vehicleModel('car',raw?.car).id,
-  moto:vehicleModel('moto',raw?.moto).id,truck:vehicleModel('truck',raw?.truck).id});
-const cleanOwnedVehicles=raw=>[...new Set(['hatch','scooter','box',
+  moto:vehicleModel('moto',raw?.moto).id,truck:vehicleModel('truck',raw?.truck).id,
+  boat:vehicleModel('boat',raw?.boat).id,plane:vehicleModel('plane',raw?.plane).id});
+const cleanOwnedVehicles=raw=>[...new Set(['hatch','scooter','box','yacht','cessna',
   ...(Array.isArray(raw)?raw.filter(id=>VEHICLE_MODEL_IDS.has(id)):[])])];
+// ---------- 車輛故障 / 保養（比照現實，但材料便宜、不硬核） ----------
+// health 0-100 per component, saved per vehicle model (cloud + local).
+const VEHICLE_PARTS=[
+  {id:'engine',name:'引擎',icon:'🔥',desc:'沒力、熄火、冒煙多半是它'},
+  {id:'oil',name:'機油',icon:'🛢️',desc:'太少會傷引擎又容易過熱'},
+  {id:'coolant',name:'水箱冷卻',icon:'🌡️',desc:'太差會水溫高、冒蒸氣'},
+  {id:'tires',name:'輪胎',icon:'🛞',desc:'磨損會跑偏，太差會爆胎'},
+  {id:'brakes',name:'煞車',icon:'🛑',desc:'太差煞車距離變很長'},
+  {id:'battery',name:'電瓶',icon:'🔋',desc:'太差會發不動車'},
+  {id:'body',name:'車身',icon:'🚗',desc:'撞擊損傷，太差可能漏油'},
+];
+const defaultVehicleHealth=()=>({engine:100,oil:100,coolant:100,tires:100,
+  brakes:100,battery:100,body:100,odometer:0,trip:0,fuelLeak:false});
+function cleanVehicleHealth(raw){
+  const out={};
+  if(raw&&typeof raw==='object') for(const id of VEHICLE_MODEL_IDS){
+    const h=raw[id]; if(!h||typeof h!=='object') continue;
+    const d=defaultVehicleHealth();
+    for(const part of VEHICLE_PARTS)
+      d[part.id]=Math.max(0,Math.min(100,Number(h[part.id])||0));
+    // A save that predates health (or a fresh entry) should not read as
+    // a totally wrecked car: all-zero means "never recorded".
+    if(VEHICLE_PARTS.every(part=>d[part.id]===0))
+      for(const part of VEHICLE_PARTS) d[part.id]=100;
+    d.odometer=Math.max(0,Math.min(999999,Number(h.odometer)||0));
+    d.trip=Math.max(0,Math.min(99999,Number(h.trip)||0));
+    d.fuelLeak=!!h.fuelLeak;
+    out[id]=d;
+  }
+  return out;
+}
 // ---------- 菜園 ----------
 const CROPS={
   tomato:{name:'番茄',icon:'🍅',hours:10,yield:3,color:0xe5484d},
@@ -157,7 +210,7 @@ function cleanGarden(raw){
   return g;
 }
 const gardenPlotCount=()=>8+(S.garden?.expanded||0);
-const emptyVehicleStorage = () => ({moto:{},car:{},truck:{}});
+const emptyVehicleStorage = () => ({moto:{},car:{},truck:{},boat:{},plane:{}});
 function cleanItemCounts(raw){
   const out={};
   if(!raw||typeof raw!=='object') return out;
@@ -217,15 +270,16 @@ const outfitById = id => OUTFITS.find(o=>o.id===id) || OUTFITS[0];
 // ---------- state ----------
 const S = {
   started:false, name:'云卿', room:'HOME417',
-  hp:100, hunger:100, day:1, time:8, // time = hour 0-24
-  inv:{wood:20,stone:10,iron:6,ammo:24,fish:0,meat:0,grilledFish:0,stew:0,berry:2,hide:0,seed:6,part:0,tomato:0,cabbage:0,carrot:0,corn:0,pumpkin:0,vegSoup:0,grilledCorn:0,pumpkinStew:0},
+  hp:100, hunger:100, thirst:100, toiletNeed:100, hygiene:100, energy:100, fitness:0, stamina:100, injuries:{bleeding:0,fracture:0,burn:0}, dropBag:null, day:1, time:8, // time = hour 0-24
+  inv:{wood:20,stone:10,iron:6,ammo:24,fish:0,meat:0,grilledFish:0,stew:0,berry:2,hide:0,seed:6,part:0,repairKit:1,waterBottle:2,bandage:2,medicine:1,tomato:0,cabbage:0,carrot:0,corn:0,pumpkin:0,vegSoup:0,grilledCorn:0,pumpkinStew:0},
   weapon:'bow', weapons:['bow'], outfit:'tee',
   buildMode:false, buildSel:'floor', buildRot:0,
   vehicle:null, fishing:false, muted:false, partnerAI:true,
   camMode:'third', fuel:100, headlights:null, indicator:0,
   backpackTier:0, vehicleStorage:emptyVehicleStorage(), tutorialDone:false,
-  vehicleSel:{car:'hatch',moto:'scooter',truck:'box'},
-  ownedVehicles:['hatch','scooter','box'], vehicleMods:{}, garden:emptyGarden(),
+  vehicleSel:{car:'hatch',moto:'scooter',truck:'box',boat:'yacht',plane:'cessna'},
+  ownedVehicles:['hatch','scooter','box','yacht','cessna'], vehicleMods:{}, garden:emptyGarden(),
+  vehicleHealth:{}, seatbelt:false, hazard:false,
 };
 // ---- save data (local always; cloud when logged in) ----
 // Local save is written immediately on every change and is NEVER deleted
@@ -244,6 +298,8 @@ try{
     // v1 saves had no version/updatedAt: migrate in place, keep everything.
     localSave = { version:SAVE_VERSION, updatedAt:sv.updatedAt||0, name:sv.name||'',
       room:sv.room||'', inv:sv.inv||{}, hp:sv.hp??100, hunger:sv.hunger??100,
+      thirst:sv.thirst??100, toiletNeed:sv.toiletNeed??100, hygiene:sv.hygiene??100,
+      energy:sv.energy??100, fitness:sv.fitness??0, injuries:sv.injuries||{bleeding:0,fracture:0,burn:0}, dropBag:sv.dropBag||null,
       day:sv.day||1, time:sv.time??8,
       weapon:sv.weapon==='gun'?'rifle':(WEAPONS[sv.weapon]?sv.weapon:'bow'),
       weapons:Array.isArray(sv.weapons)?sv.weapons.filter(w=>WEAPONS[w]):[],
@@ -256,11 +312,14 @@ try{
       vehicleSel:cleanVehicleSel(sv.vehicleSel),
       ownedVehicles:cleanOwnedVehicles(sv.ownedVehicles),
       vehicleMods:cleanMods(sv.vehicleMods), garden:cleanGarden(sv.garden),
+      vehicleHealth:cleanVehicleHealth(sv.vehicleHealth),
       builds:sv.builds||[], pos:sv.pos||null };
     if(sv.weapon==='gun'&&!localSave.weapons.includes('rifle')) localSave.weapons.push('rifle');
     if(!localSave.weapons.includes('bow')) localSave.weapons.unshift('bow');
     if(!localSave.weapons.includes(localSave.weapon)) localSave.weapons.push(localSave.weapon);
     Object.assign(S.inv, localSave.inv); S.hp=localSave.hp; S.hunger=localSave.hunger;
+    S.thirst=localSave.thirst; S.toiletNeed=localSave.toiletNeed; S.hygiene=localSave.hygiene;
+    S.energy=localSave.energy; S.fitness=localSave.fitness; S.injuries=localSave.injuries; S.dropBag=localSave.dropBag;
     S.day=localSave.day; S.time=localSave.time; S.weapon=localSave.weapon;
     S.weapons=localSave.weapons; S.outfit=localSave.outfit;
     S.camMode=localSave.camMode; S.fuel=localSave.fuel;
@@ -268,6 +327,7 @@ try{
     S.tutorialDone=localSave.tutorialDone;
     S.vehicleSel=localSave.vehicleSel; S.ownedVehicles=localSave.ownedVehicles;
     S.vehicleMods=localSave.vehicleMods; S.garden=localSave.garden;
+    S.vehicleHealth=localSave.vehicleHealth;
     if(localSave.name) S.name=localSave.name;
     if(localSave.room) S.room=localSave.room;
     S.savedBuilds=localSave.builds; S.savedPos=localSave.pos;
@@ -275,12 +335,17 @@ try{
 }catch(e){ S.savedBuilds=[]; }
 function collectSave(updatedAt=Date.now()){
   return { version:SAVE_VERSION, updatedAt, name:S.name, room:S.room,
-    inv:{...S.inv}, hp:S.hp, hunger:S.hunger, day:S.day, time:S.time, weapon:S.weapon,
+    inv:{...S.inv}, hp:S.hp, hunger:S.hunger, thirst:Math.round(S.thirst),
+    toiletNeed:Math.round(S.toiletNeed), hygiene:Math.round(S.hygiene),
+    energy:Math.round(S.energy), fitness:Math.round(S.fitness*10)/10,
+    injuries:{...S.injuries}, dropBag:S.dropBag?{...S.dropBag,items:{...S.dropBag.items}}:null,
+    day:S.day, time:S.time, weapon:S.weapon,
     weapons:[...S.weapons], outfit:S.outfit, camMode:S.camMode, fuel:Math.round(S.fuel),
     backpackTier:S.backpackTier, vehicleStorage:cleanVehicleStorage(S.vehicleStorage),
     tutorialDone:!!S.tutorialDone,
     vehicleSel:cleanVehicleSel(S.vehicleSel), ownedVehicles:cleanOwnedVehicles(S.ownedVehicles),
     vehicleMods:cleanMods(S.vehicleMods), garden:cleanGarden(S.garden),
+    vehicleHealth:cleanVehicleHealth(S.vehicleHealth),
     builds:(typeof placed!=='undefined'?placed:[]).map(p=>({type:p.type,
       x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:p.rot})),
     pos:(typeof player!=='undefined'&&player)
@@ -327,13 +392,26 @@ function mergeSaves(a,b){
   const garden=cleanGarden(newest.garden), gOther=cleanGarden((newest===a?b:a).garden);
   garden.expanded=Math.max(garden.expanded,gOther.expanded); garden.fence=garden.fence||gOther.fence;
   garden.plots=garden.plots.map((pl,i)=>pl.crop?pl:gOther.plots[i]);
-  return { ...newest, version:SAVE_VERSION, inv, builds, weapons, vehicleStorage,
+  const vehicleHealth=cleanVehicleHealth(newest.vehicleHealth);
+  for(const src of [a.vehicleHealth,b.vehicleHealth])
+    for(const [id,h] of Object.entries(cleanVehicleHealth(src))){
+      const cur=vehicleHealth[id];
+      if(!cur){ vehicleHealth[id]=h; continue; }
+      // Keep the more-driven odometer and the worse wear, so merging two
+      // devices never magically repairs a car for free.
+      for(const part of VEHICLE_PARTS) cur[part.id]=Math.min(cur[part.id],h[part.id]);
+      cur.odometer=Math.max(cur.odometer,h.odometer);
+      cur.trip=Math.max(cur.trip,h.trip);
+      cur.fuelLeak=cur.fuelLeak||h.fuelLeak;
+    }
+  return { ...newest, version:SAVE_VERSION, inv, builds, weapons, vehicleStorage, vehicleHealth,
     vehicleSel:cleanVehicleSel(newest.vehicleSel),
     ownedVehicles:cleanOwnedVehicles([...(a.ownedVehicles||[]),...(b.ownedVehicles||[])]),
     vehicleMods, garden,
     backpackTier:Math.max(a.backpackTier||0,b.backpackTier||0),
     tutorialDone:!!(a.tutorialDone||b.tutorialDone),
     outfit:OUTFIT_IDS.has(newest.outfit)?newest.outfit:'tee',
+    fitness:Math.max(a.fitness||0,b.fitness||0),
     day:Math.max(a.day||1,b.day||1),
     updatedAt:Math.max(a.updatedAt||0,b.updatedAt||0) };
 }
@@ -342,7 +420,12 @@ function applySaveData(sv){
   suppressSave = true;
   try{
     Object.assign(S.inv, sv.inv||{});
-    S.hp=sv.hp??100; S.hunger=sv.hunger??100; S.day=sv.day||1;
+    S.hp=sv.hp??100; S.hunger=sv.hunger??100; S.thirst=sv.thirst??100;
+    S.toiletNeed=sv.toiletNeed??100; S.hygiene=sv.hygiene??100;
+    S.energy=sv.energy??100; S.fitness=Math.max(S.fitness||0,sv.fitness||0);
+    if(sv.injuries) S.injuries={bleeding:sv.injuries.bleeding||0,fracture:sv.injuries.fracture||0,burn:sv.injuries.burn||0};
+    if(sv.dropBag!==undefined){ S.dropBag=sv.dropBag; refreshDropBagVisual(); }
+    S.day=sv.day||1;
     S.time=sv.time??8;
     S.weapon=sv.weapon==='gun'?'rifle':(WEAPONS[sv.weapon]?sv.weapon:'bow');
     S.weapons=[...new Set([...(sv.weapons||[]),'bow',S.weapon])].filter(w=>WEAPONS[w]);
@@ -354,6 +437,7 @@ function applySaveData(sv){
     S.vehicleSel=cleanVehicleSel(sv.vehicleSel);
     S.ownedVehicles=cleanOwnedVehicles(sv.ownedVehicles);
     S.vehicleMods=cleanMods(sv.vehicleMods); S.garden=cleanGarden(sv.garden);
+    S.vehicleHealth=cleanVehicleHealth(sv.vehicleHealth);
     if(typeof refreshAllVehicles==='function') refreshAllVehicles();
     if(typeof refreshGardenVisuals==='function') refreshGardenVisuals();
     if(typeof player!=='undefined'&&player){ applyOutfit(player,S.outfit); setHeldWeapon(player,S.weapon); }
@@ -447,6 +531,10 @@ function groundH(x,z){
   if(meadowD<66) h=THREE.MathUtils.lerp(.6,h,clamp((meadowD-38)/28,0,1));
   if(dLake<LAKE.r+9) h = THREE.MathUtils.lerp(-2.4,h,clamp((dLake-LAKE.r+4)/13,0,1)); // lake bowl
   if(dPond<POND.r+10) h = THREE.MathUtils.lerp(-2.2,h,clamp((dPond-POND.r+4)/14,0,1)); // 蘆葦湖
+  const dSea=Math.hypot(x-SEA.x,z-SEA.z);
+  if(dSea<SEA.r+16) h = THREE.MathUtils.lerp(-3.4,h,clamp((dSea-SEA.r+8)/24,0,1)); // 海灣
+  const rwD=Math.max(Math.abs(x-RUNWAY.x)-RUNWAY.len/2,Math.abs(z-RUNWAY.z)-RUNWAY.wid/2);
+  if(rwD<26) h = THREE.MathUtils.lerp(.55,h,clamp(rwD/26,0,1)); // 跑道整平
   const edge = clamp((Math.hypot(x,z)-238)/42,0,1); h += edge*edge*20; // rim mountains
   return h;
 }
@@ -483,6 +571,14 @@ const water = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r+3.5,48),
 water.rotation.x=-Math.PI/2; water.position.set(LAKE.x,.12,LAKE.z); water.receiveShadow=true; scene.add(water);
 const pondWater = water.clone(); pondWater.scale.setScalar((POND.r+3.5)/(LAKE.r+3.5));
 pondWater.position.set(POND.x,.1,POND.z); scene.add(pondWater);
+const seaWater=new THREE.Mesh(new THREE.CircleGeometry(SEA.r+4,56),
+  new THREE.MeshPhysicalMaterial({color:0x1d6fa8,transparent:true,opacity:.78,roughness:.1,metalness:.12}));
+seaWater.rotation.x=-Math.PI/2; seaWater.position.set(SEA.x,.08,SEA.z); seaWater.receiveShadow=true; scene.add(seaWater);
+const WATER_AREAS=[{...LAKE,level:.12},{...POND,level:.1},{...SEA,level:.08}];
+function waterAt(x,z){
+  for(const w of WATER_AREAS) if(Math.hypot(x-w.x,z-w.z)<w.r+2) return w;
+  return null;
+}
 // road: oval loop of asphalt segments
 const roadPts=[];
 for(let i=0;i<72;i++){ const a=i/72*Math.PI*2; roadPts.push(new THREE.Vector3(Math.cos(a)*62,0,Math.sin(a)*52)); }
@@ -848,6 +944,90 @@ for(const [x,z,t] of [[206,-4,'🛣️ 高速公路'],[-206,6,'🛣️ 高速公
 }
 
 
+// ---------- 海灣碼頭 + 小機場跑道 ----------
+{ // dock: pier into the sea, mooring posts, lamps, sign
+  const g=new THREE.Group();
+  for(let i=0;i<16;i++) g.add(box(2.6,.18,1.15,M.plank,i*1.18,.55,0));
+  for(let i=0;i<5;i++){ const x=i*4.2;
+    g.add(cyl(.13,.13,1.9,M.woodDark,x,-.1,-1.15,7));
+    g.add(cyl(.13,.13,1.9,M.woodDark,x,-.1,1.15,7));
+    g.add(sph(.17,new THREE.MeshBasicMaterial({color:0xffd98a}),x,1.75,-1.15));
+    g.add(cyl(.05,.05,1.15,M.woodDark,x,1.15,-1.15,6));
+  }
+  g.add(box(5.5,2.6,4,new THREE.MeshStandardMaterial({color:0xe8eef4,roughness:.8}),-4,1.3,4.6));
+  g.add(box(5.9,.3,4.4,M.roof,-4,2.85,4.6));
+  const sign=nameSprite('⛵ 海灣碼頭・大遊艇（E 上船）','#bfeaff');
+  sign.position.set(2,4.4,0); sign.scale.set(4.6,1.15,1); g.add(sign);
+  g.position.set(DOCK_POS.x,0,DOCK_POS.z); scene.add(g);
+}
+{ // runway: asphalt strip, markings, threshold, edge lights, hangar, windsock
+  const g=new THREE.Group();
+  const asphalt=new THREE.MeshStandardMaterial({color:0x33373e,roughness:.92});
+  const strip=box(RUNWAY.len,.12,RUNWAY.wid,asphalt,0,.06,0); strip.receiveShadow=true; g.add(strip);
+  for(let x=-RUNWAY.len/2+8;x<RUNWAY.len/2-4;x+=10)
+    g.add(box(4.6,.05,.55,M.white,x,.15,0));
+  for(const endX of [-RUNWAY.len/2+3,RUNWAY.len/2-3])
+    for(let i=-2;i<=2;i++) g.add(box(5,.05,.8,M.white,endX,.15,i*2.3));
+  for(let x=-RUNWAY.len/2;x<=RUNWAY.len/2;x+=12) for(const side of [-1,1])
+    g.add(sph(.17,new THREE.MeshBasicMaterial({color:0xffe9a8}),x,.3,side*(RUNWAY.wid/2+.7)));
+  const num=nameSprite('09','#ffffff'); num.position.set(-RUNWAY.len/2+11,1.1,0);
+  num.scale.set(3.4,.85,1); g.add(num);
+  g.position.set(RUNWAY.x,.55,RUNWAY.z); scene.add(g);
+  // hangar
+  const hg=new THREE.Group();
+  hg.add(box(17,5.5,13,new THREE.MeshStandardMaterial({color:0x9fb4c4,roughness:.65,metalness:.35}),0,2.75,0));
+  const roof=new THREE.Mesh(new THREE.CylinderGeometry(7.2,7.2,17.4,18,1,false,0,Math.PI),
+    new THREE.MeshStandardMaterial({color:0x5d7d94,roughness:.6,metalness:.4,side:THREE.DoubleSide}));
+  roof.rotation.z=Math.PI/2; roof.rotation.y=Math.PI/2; roof.position.y=5.5; roof.castShadow=true; hg.add(roof);
+  hg.add(box(11,4.6,.25,new THREE.MeshStandardMaterial({color:0x39424f,roughness:.7}),0,2.3,6.6));
+  const hSign=nameSprite('🛩️ 小機場・機棚（E 上飛機）','#ffe9b8');
+  hSign.position.set(0,8.6,6.8); hSign.scale.set(5,1.25,1); hg.add(hSign);
+  hg.position.set(HANGAR_POS.x,.55,HANGAR_POS.z); scene.add(hg);
+  // windsock
+  const ws=new THREE.Group();
+  ws.add(cyl(.06,.08,5.4,M.stone,0,2.7,0,7));
+  const sock=new THREE.Mesh(new THREE.ConeGeometry(.55,2.6,10),
+    new THREE.MeshStandardMaterial({color:0xff8c42,roughness:.8}));
+  sock.rotation.z=Math.PI/2.25; sock.position.set(1.35,5.15,0); ws.add(sock);
+  ws.position.set(-96,.55,228); scene.add(ws);
+  window.__windsock=sock;
+}
+
+// ---------- 家裡浴室 + 健身角（固定設施，也可自己蓋） ----------
+const BODY_FACILITIES=[
+  {kind:'toilet',icon:'🚽',name:'家裡馬桶',x:-10.5,z:-7.5},
+  {kind:'shower',icon:'🚿',name:'家裡淋浴間',x:-12.6,z:-7.5},
+  {kind:'sink',icon:'🚰',name:'洗手台',x:-8.6,z:-9.4},
+  {kind:'treadmill',icon:'🏃',name:'跑步機',x:11.5,z:13.5},
+  {kind:'benchPress',icon:'🏋️',name:'臥推椅',x:14.2,z:13.5},
+  {kind:'dumbbells',icon:'💪',name:'啞鈴架',x:12.8,z:16.2},
+  {kind:'treadmill',icon:'🏃',name:'小鎮健身房跑步機',x:142,z:156},
+  {kind:'benchPress',icon:'🏋️',name:'小鎮健身房臥推',x:146,z:156},
+  {kind:'dumbbells',icon:'💪',name:'小鎮健身房啞鈴',x:144,z:159},
+];
+{
+  // bathroom floor + walls (open-front so it reads as a bathroom)
+  const bath=new THREE.Group();
+  bath.add(box(6.4,.16,4.6,new THREE.MeshStandardMaterial({color:0xd8e8ee,roughness:.6}),0,.08,0));
+  bath.add(box(6.4,2.6,.18,new THREE.MeshStandardMaterial({color:0xbfe0ea,roughness:.75}),0,1.3,-2.25));
+  bath.add(box(.18,2.6,4.6,new THREE.MeshStandardMaterial({color:0xbfe0ea,roughness:.75}),-3.15,1.3,0));
+  bath.add(box(6.6,.18,4.8,M.roof,0,2.72,0));
+  const bSign=nameSprite('🛁 家裡浴室','#bfeaff'); bSign.position.set(0,3.6,0);
+  bSign.scale.set(3.2,.8,1); bath.add(bSign);
+  bath.position.set(-10.5,groundH(-10.5,-8.2),-8.2); scene.add(bath);
+  // gym corner mat + sign
+  const gym=new THREE.Group();
+  gym.add(box(6.2,.12,5.2,new THREE.MeshStandardMaterial({color:0x2e4a3a,roughness:.95}),0,.06,0));
+  const gSign=nameSprite('🏋️ 家園健身角','#b6ffb0'); gSign.position.set(0,3.2,-2.4);
+  gSign.scale.set(3.4,.85,1); gym.add(gSign);
+  gym.position.set(12.8,groundH(12.8,14.6),14.6); scene.add(gym);
+  const townGym=new THREE.Group();
+  townGym.add(box(8,.12,6,new THREE.MeshStandardMaterial({color:0x3a3f57,roughness:.95}),0,.06,0));
+  const tgSign=nameSprite('🏋️ 小鎮健身房','#ffe9b8'); tgSign.position.set(0,3.6,-2.8);
+  tgSign.scale.set(3.8,.95,1); townGym.add(tgSign);
+  townGym.position.set(144,groundH(144,157),157); scene.add(townGym);
+}
+
 // ---------- 家園：停車區 / 車庫 + 菜園 ----------
 const gardenPlotMeshes=[];
 let gardenFenceGroup=null;
@@ -1170,6 +1350,47 @@ function animalSpawn(){ for(let t=0;t<40;t++){
 for(let i=0;i<13;i++){ const [x,z]=animalSpawn(); animals.push(makeDeer(x,z)); }
 for(let i=0;i<14;i++){ const [x,z]=animalSpawn(); animals.push(makeRabbit(x,z)); }
 for(let i=0;i<7;i++){ const [x,z]=animalSpawn(); animals.push(makeBoar(x,z)); }
+function makeWolf(x,z){
+  const g=new THREE.Group();
+  const fur=new THREE.MeshStandardMaterial({color:0x5b6470,roughness:.95});
+  const body=sph(.5,fur,0,.82,0); body.scale.set(.8,.85,1.5); g.add(body);
+  const head=sph(.3,fur,0,1.12,.82); head.scale.set(.8,.85,1.25); g.add(head);
+  const snout=sph(.16,fur,0,1.02,1.22); snout.scale.set(.75,.7,1.3); g.add(snout);
+  g.add(sph(.07,new THREE.MeshStandardMaterial({color:0x1a1a1a}),0,1.08,1.45));
+  [-1,1].forEach(sd=>{ const ear=new THREE.Mesh(new THREE.ConeGeometry(.1,.28,6),fur);
+    ear.position.set(sd*.16,1.48,.72); g.add(ear);
+    g.add(sph(.05,new THREE.MeshBasicMaterial({color:0xffd166}),sd*.13,1.2,1.05)); });
+  const tail=cyl(.07,.11,.75,fur,0,.95,-.85,7); tail.rotation.x=.9; g.add(tail);
+  const legs=[];
+  [[-.24,.48],[.24,.48],[-.24,-.48],[.24,-.48]].forEach(([lx,lz])=>{
+    const pivot=new THREE.Group(); pivot.position.set(lx,.68,lz);
+    pivot.add(cyl(.06,.045,.68,fur,0,-.34,0,7)); g.add(pivot); legs.push(pivot); });
+  const label=nameSprite('🐺 狼','#ffd166'); label.scale.set(1.7,.42,1);
+  label.position.y=2.05; g.add(label);
+  g.position.set(x,groundH(x,z),z); scene.add(g);
+  return {kind:'wolf',name:'狼',group:g,hp:6,legs,dir:rand(0,6.28),speed:0,state:'graze',timer:rand(2,6),phase:rand(0,9),attackCd:0,warned:false};
+}
+function makeBear(x,z){
+  const g=new THREE.Group();
+  const fur=new THREE.MeshStandardMaterial({color:0x4a3421,roughness:.97});
+  const body=sph(.85,fur,0,1.15,0); body.scale.set(.95,1,1.35); g.add(body);
+  const head=sph(.44,fur,0,1.62,1.05); g.add(head);
+  const snout=sph(.24,new THREE.MeshStandardMaterial({color:0x8a6a4a}),0,1.48,1.48);
+  snout.scale.set(.85,.75,1.1); g.add(snout);
+  [-1,1].forEach(sd=>{ g.add(sph(.14,fur,sd*.3,2.0,.95));
+    g.add(sph(.06,new THREE.MeshBasicMaterial({color:0x111111}),sd*.18,1.74,1.42)); });
+  const legs=[];
+  [[-.42,.62],[.42,.62],[-.42,-.62],[.42,-.62]].forEach(([lx,lz])=>{
+    const pivot=new THREE.Group(); pivot.position.set(lx,.85,lz);
+    pivot.add(cyl(.15,.12,.85,fur,0,-.42,0,8)); g.add(pivot); legs.push(pivot); });
+  const label=nameSprite('🐻 熊','#ff9d9d'); label.scale.set(1.7,.42,1);
+  label.position.y=2.7; g.add(label);
+  g.position.set(x,groundH(x,z),z); scene.add(g);
+  return {kind:'bear',name:'熊',group:g,hp:12,legs,dir:rand(0,6.28),speed:0,state:'graze',timer:rand(2,6),phase:rand(0,9),attackCd:0,warned:false};
+}
+// wolves in the forest, bears in the hills — away from home
+[[-150,-46],[-132,-70],[-168,-20],[-120,-30]].forEach(([x,z])=>animals.push(makeWolf(x+rand(-8,8),z+rand(-8,8))));
+[[-52,-170],[-78,-150],[-30,-196]].forEach(([x,z])=>animals.push(makeBear(x+rand(-8,8),z+rand(-8,8))));
 
 // ---------- vehicles ----------
 function makeCar(color=0xc23b3b,model=null){
@@ -1300,6 +1521,109 @@ function makeTruck(color=0x2e7d6b,model=null){
   g.userData={wheels,head,paintMats:[paint]};
   return g;
 }
+function makeYacht(color=0xf2f0ea,model=null){
+  const g=new THREE.Group();
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.28,metalness:.35,clearcoat:.7});
+  const dark=new THREE.MeshStandardMaterial({color:0x22303e,roughness:.55,metalness:.4});
+  const style=model?.style||'yacht';
+  // hull: tapered bow via scaled boxes + wedge
+  const hull=box(3.6,1.5,11,paint,0,.55,-.6); g.add(hull);
+  const bow=new THREE.Mesh(new THREE.CylinderGeometry(1.8,1.8,1.5,3,1),paint);
+  bow.rotation.y=Math.PI; bow.scale.set(1,1,1.9); bow.position.set(0,.55,5.6); bow.castShadow=true; g.add(bow);
+  g.add(box(3.75,.28,11.6,dark,0,1.38,-.4)); // deck rim
+  g.add(box(3.3,.16,10.8,M.plank,0,1.55,-.4)); // teak deck
+  if(style==='sail'){
+    g.add(box(2.5,1.0,4.6,paint,0,2.05,-1.2));
+    g.add(box(2.3,.6,.1,M.glass,0,2.25,1.15));
+    const mast=cyl(.07,.09,9.5,M.woodDark,0,6.4,.6,8); g.add(mast);
+    const sailShape=new THREE.Shape(); sailShape.moveTo(0,0); sailShape.lineTo(0,7.6); sailShape.lineTo(3.9,.4); sailShape.closePath();
+    const sail=new THREE.Mesh(new THREE.ShapeGeometry(sailShape),
+      new THREE.MeshStandardMaterial({color:0xffffff,side:THREE.DoubleSide,roughness:.85}));
+    sail.position.set(.08,2.3,.55); sail.rotation.y=Math.PI/2; sail.castShadow=true; g.add(sail);
+    const jibShape=new THREE.Shape(); jibShape.moveTo(0,0); jibShape.lineTo(0,6.4); jibShape.lineTo(-3.4,.3); jibShape.closePath();
+    const jib=new THREE.Mesh(new THREE.ShapeGeometry(jibShape),
+      new THREE.MeshStandardMaterial({color:0xf3e5c8,side:THREE.DoubleSide,roughness:.85}));
+    jib.position.set(-.08,2.3,.65); jib.rotation.y=Math.PI/2; g.add(jib);
+  } else if(style==='fishing'){
+    g.add(box(2.7,1.7,3.2,paint,0,2.4,1.6));
+    g.add(box(2.4,.8,.1,M.glass,0,2.75,3.25));
+    g.add(box(3.0,.18,3.6,dark,0,3.35,1.6));
+    const crane=cyl(.06,.08,4.6,M.woodDark,-1.2,3.6,-2.6,7); crane.rotation.z=.5; g.add(crane);
+    [-1,0,1].forEach(x=>g.add(cyl(.42,.42,.7,new THREE.MeshStandardMaterial({color:0x3e7d5a}),x,1.95,-3.6,10)));
+    g.add(box(2.6,.5,1.6,M.woodDark,0,1.85,-5.2)); // fish hold / bench
+  } else {
+    // big yacht: two decks, flybridge, radar arch
+    g.add(box(3.0,1.45,6.4,paint,0,2.3,-.7));
+    [-1.52,1.52].forEach(x=>g.add(box(.07,.75,5.2,M.glass,x,2.55,-.7)));
+    g.add(box(2.7,.85,.1,M.glass,0,2.6,2.55));
+    g.add(box(2.7,1.15,4.2,paint,0,3.55,-1.3));
+    g.add(box(2.4,.65,.1,M.glass,0,3.75,.85));
+    g.add(box(3.0,.16,4.8,dark,0,4.2,-1.3));
+    const arch=cyl(.09,.09,3.1,dark,0,4.9,-2.9,8); arch.rotation.z=Math.PI/2; g.add(arch);
+    [-1.45,1.45].forEach(x=>g.add(cyl(.07,.07,1.5,dark,x,4.15,-2.9,7)));
+    g.add(box(1.1,.22,.5,M.white,0,5.15,-2.9)); // radar
+    g.add(box(2.9,.5,1.7,M.plank,0,1.85,-4.9)); // swim / fishing deck
+    [-1.1,1.1].forEach(x=>g.add(box(.85,.45,.85,new THREE.MeshStandardMaterial({color:0x7fb2e5,roughness:.9}),x,2.0,-4.7)));
+  }
+  // rails + mast light + wake anchor point
+  [-1.68,1.68].forEach(x=>{
+    const rail=cyl(.035,.035,9.5,new THREE.MeshStandardMaterial({color:0xd6dbe2,metalness:.85,roughness:.3}),x,2.25,-.4,6);
+    rail.rotation.x=Math.PI/2; g.add(rail);
+  });
+  g.add(sph(.13,new THREE.MeshBasicMaterial({color:0xfff3b0}),0,style==='sail'?11.3:5.5,style==='sail'?.6:-2.9));
+  const head=new THREE.SpotLight(0xffe9b0,0,55,.5,.5); head.position.set(0,3.4,4.8);
+  head.target.position.set(0,0,22); g.add(head); g.add(head.target);
+  g.userData={wheels:[],head,paintMats:[paint]};
+  return g;
+}
+function makePlane(color=0xf2f0ea,model=null){
+  const g=new THREE.Group();
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.3,metalness:.4,clearcoat:.6});
+  const dark=new THREE.MeshStandardMaterial({color:0x23262e,roughness:.55,metalness:.5});
+  const style=model?.style||'cessna';
+  // fuselage
+  const fus=cyl(.62,.34,6.8,paint,0,1.25,0,16); fus.rotation.x=Math.PI/2; g.add(fus);
+  g.add(sph(.62,paint,0,1.25,3.35));
+  const cabin=box(1.05,.78,2.0,M.glass,0,1.78,1.15); g.add(cabin);
+  g.add(box(1.12,.12,2.1,paint,0,2.22,1.15));
+  // wings
+  const wingY=style==='biplane'?2.25:2.28;
+  const wing=box(10.6,.14,1.55,paint,0,wingY,.85); g.add(wing);
+  [-5.15,5.15].forEach(x=>g.add(box(.5,.3,1.5,dark,x,wingY,.85)));
+  if(style==='biplane'){
+    g.add(box(10.0,.13,1.4,paint,0,1.05,.95));
+    [-3.6,-1.4,1.4,3.6].forEach(x=>g.add(cyl(.045,.045,1.25,dark,x,1.65,.9,6)));
+  }
+  // tail
+  g.add(box(3.4,.12,1.0,paint,0,1.55,-3.35));
+  const fin=box(.12,1.55,1.25,paint,0,2.25,-3.4); fin.rotation.x=-.18; g.add(fin);
+  // propeller (spins in update)
+  const prop=new THREE.Group(); prop.position.set(0,1.25,4.05);
+  [0,Math.PI/2].forEach(a=>{ const blade=box(.2,2.5,.07,dark); blade.rotation.z=a; prop.add(blade); });
+  prop.add(sph(.2,dark)); g.add(prop);
+  // landing gear / floats
+  const wheels=[];
+  if(style==='seaplane'){
+    [-.95,.95].forEach(x=>{
+      const float=cyl(.3,.22,4.6,paint,x,.32,.7,12); float.rotation.x=Math.PI/2; g.add(float);
+      g.add(cyl(.05,.05,.85,dark,x,.78,1.7,6)); g.add(cyl(.05,.05,.85,dark,x,.78,-.5,6));
+    });
+  } else {
+    [[-.95,1.35],[.95,1.35],[0,3.0]].forEach(([x,z])=>{
+      const w=new THREE.Group(); w.position.set(x,.34,z);
+      const tire=cyl(.34,.34,.22,new THREE.MeshStandardMaterial({color:0x16181b,roughness:.9}),0,0,0,16);
+      tire.rotation.z=Math.PI/2; w.add(tire); g.add(w); wheels.push(w);
+      g.add(cyl(.05,.05,.75,dark,x*.82,.72,z,6));
+    });
+  }
+  const head=new THREE.SpotLight(0xffe9b0,0,60,.45,.45); head.position.set(0,1.25,3.9);
+  head.target.position.set(0,0,24); g.add(head); g.add(head.target);
+  // nav lights: red left, green right, white tail
+  g.add(sph(.11,new THREE.MeshBasicMaterial({color:0xff3b30}),-5.35,wingY,.85));
+  g.add(sph(.11,new THREE.MeshBasicMaterial({color:0x2eff7a}),5.35,wingY,.85));
+  g.userData={wheels,head,paintMats:[paint],prop};
+  return g;
+}
 // First-person cockpit: dashboard, turning steering wheel, gauges, mirrors.
 // Only visible in first-person so third-person view stays clean.
 const mirrorRT = (typeof THREE.WebGLRenderTarget==='function')
@@ -1325,13 +1649,19 @@ function makeCockpit(kind){
     wheel=bar; // handlebar turns with steering (rotation.y set in update)
   } else {
     const truck=kind==='truck';
-    const seatY=truck?1.95:1.02, dashZ=truck?3.05:1.28, width=truck?2.25:1.78;
+    const seatY=truck?1.95:kind==='boat'?3.15:kind==='plane'?1.72:1.02;
+    const dashZ=truck?3.05:kind==='boat'?2.15:kind==='plane'?2.35:1.28;
+    const width=truck?2.25:kind==='boat'?2.9:kind==='plane'?1.7:1.78;
     g.add(box(width,.42,.55,dashM,0,seatY-.18,dashZ));                 // dashboard
     g.add(box(width,.09,.6,trimM,0,seatY+.05,dashZ));                  // trim strip
-    g.add(box(width*.34,.3,.1,dashM,0,seatY+.02,dashZ-.3));            // centre screen housing
-    const screen=new THREE.Mesh(new THREE.PlaneGeometry(width*.3,.24),
-      new THREE.MeshBasicMaterial({color:0x1d4e5e}));
-    screen.position.set(0,seatY+.02,dashZ-.36); screen.rotation.y=Math.PI; g.add(screen);
+    // BIG centre navigation screen (live canvas: map + route + next turn)
+    g.add(box(width*.46,.44,.1,dashM,0,seatY+.10,dashZ-.3));
+    const navCanvas=document.createElement('canvas'); navCanvas.width=512; navCanvas.height=340;
+    const navTex=new THREE.CanvasTexture(navCanvas);
+    const screen=new THREE.Mesh(new THREE.PlaneGeometry(width*.43,.40),
+      new THREE.MeshBasicMaterial({map:navTex}));
+    screen.position.set(0,seatY+.10,dashZ-.36); screen.rotation.y=Math.PI; g.add(screen);
+    g.userData.navCanvas=navCanvas; g.userData.navTex=navTex;
     // gauge cluster in front of driver (left-hand drive)
     const cluster=new THREE.Group(); cluster.position.set(-width*.27,seatY+.02,dashZ-.3);
     [-.17,.17].forEach((dx,i)=>{
@@ -1385,19 +1715,36 @@ const vehicles=[
    maxSpeed:34,accel:15,brake:22,steerRate:2.3,seat:{x:0,y:1.42,z:-.15},wheelR:.36},
   {kind:'truck',name:'大卡車',icon:'🚛',group:makeTruck(),speed:0,steer:0,throttle:0,
    maxSpeed:27,accel:5.2,brake:13,steerRate:1.15,seat:{x:-.58,y:2.42,z:2.35},wheelR:.52},
+  {kind:'boat',name:'大遊艇',icon:'🛥️',group:makeYacht(),speed:0,steer:0,throttle:0,
+   maxSpeed:17,accel:2.4,brake:3.2,steerRate:.75,seat:{x:-.55,y:3.75,z:.4},wheelR:1,depth:9},
+  {kind:'plane',name:'小飛機',icon:'🛩️',group:makePlane(),speed:0,steer:0,throttle:0,
+   maxSpeed:62,accel:9,brake:14,steerRate:1.1,seat:{x:-.32,y:2.05,z:1.25},wheelR:.34,
+   alt:0,pitch:0,roll:0,vy:0,gearDown:true,flaps:0,stallWarn:false},
 ];
 vehicles[0].group.position.set(PARKING_POS.x-3,groundH(PARKING_POS.x-3,PARKING_POS.z),PARKING_POS.z); vehicles[0].group.rotation.y=.15;
 vehicles[1].group.position.set(PARKING_POS.x+2.5,groundH(PARKING_POS.x+2.5,PARKING_POS.z+1),PARKING_POS.z+1); vehicles[1].group.rotation.y=-.4;
 vehicles[2].group.position.set(PARKING_POS.x+1,groundH(PARKING_POS.x+1,PARKING_POS.z-7),PARKING_POS.z-7); vehicles[2].group.rotation.y=Math.PI/2;
+vehicles[3].group.position.set(DOCK_POS.x+15,.08,DOCK_POS.z+7); vehicles[3].group.rotation.y=Math.PI/2;
+vehicles[4].group.position.set(HANGAR_POS.x+14,.55,HANGAR_POS.z+12); vehicles[4].group.rotation.y=Math.PI/2;
 vehicles.forEach(v=>{
   v.cockpit=makeCockpit(v.kind);
   v.group.add(v.cockpit);
   // indicator lamps (blink with Z/X)
   v.indL=new THREE.Mesh(new THREE.SphereGeometry(.09,8,8),new THREE.MeshBasicMaterial({color:0x554411}));
   v.indR=v.indL.clone(); v.indR.material=new THREE.MeshBasicMaterial({color:0x554411});
-  const fz=v.kind==='truck'?3.55:v.kind==='car'?2.2:.98, fy=v.kind==='truck'?1.0:.72, fx=v.kind==='moto'?.3:.78;
+  const fz=v.kind==='truck'?3.55:v.kind==='car'?2.2:v.kind==='boat'?6.4:v.kind==='plane'?3.8:.98, fy=v.kind==='truck'?1.0:v.kind==='boat'?2.2:v.kind==='plane'?1.5:.72, fx=v.kind==='moto'?.3:v.kind==='boat'?1.55:v.kind==='plane'?1.1:.78;
   v.indL.position.set(-fx,fy,fz); v.indR.position.set(fx,fy,fz);
   v.group.add(v.indL,v.indR);
+  // engine smoke / steam emitter (faults: overheating, engine damage)
+  v.smoke=[];
+  const smokeMat=new THREE.MeshBasicMaterial({color:0xcccccc,transparent:true,opacity:0,depthWrite:false});
+  for(let i=0;i<10;i++){
+    const puff=new THREE.Mesh(new THREE.SphereGeometry(.32,10,8),smokeMat.clone());
+    puff.visible=false; puff.userData.phase=i/10;
+    v.group.add(puff); v.smoke.push(puff);
+  }
+  v.dash={rpm:0,temp:82,voltage:12.6,dispSpeed:0,dispRpm:0,engineOn:false,
+    stallTimer:0,crashCooldown:0,wearTimer:0,seatbeltTimer:0};
   scene.add(v.group);
 });
 // ---------- 選車 / 改裝外觀 ----------
@@ -1410,6 +1757,8 @@ function addModExtras(kind,g,mods,paint){
   const white=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.5});
   const dims=kind==='truck'?{w:2.5,front:3.6,rear:-4.45,roofY:3.45,roofZ:-1.4}
     :kind==='car'?{w:1.85,front:2.5,rear:-2.2,roofY:1.62,roofZ:-.15}
+    :kind==='boat'?{w:3.6,front:6.6,rear:-6.1,roofY:4.45,roofZ:-1.3}
+    :kind==='plane'?{w:2.2,front:4.0,rear:-4.0,roofY:2.55,roofZ:.8}
     :{w:.6,front:1.0,rear:-1.05,roofY:1.25,roofZ:-.2};
   if(mods.wheels) g.userData.wheels.forEach(w=>{
     w.scale.setScalar(kind==='moto'?1.12:1.14);
@@ -1464,7 +1813,9 @@ function buildVehicleGroup(kind,modelId,mods){
   const model=vehicleModel(kind,modelId);
   const paintColor=mods?.paint??model.color;
   const g=kind==='car'?makeCar(paintColor,model)
-    :kind==='moto'?makeMotorcycle(paintColor,model):makeTruck(paintColor,model);
+    :kind==='moto'?makeMotorcycle(paintColor,model)
+    :kind==='boat'?makeYacht(paintColor,model)
+    :kind==='plane'?makePlane(paintColor,model):makeTruck(paintColor,model);
   const paint=g.userData.paintMats[0];
   addModExtras(kind,g,mods||defaultMods(),paint);
   return g;
@@ -1484,6 +1835,7 @@ function rebuildVehicle(v){
   // move cockpit + indicators over
   if(v.cockpit) g.add(v.cockpit);
   if(v.indL) g.add(v.indL); if(v.indR) g.add(v.indR);
+  if(v.smoke) v.smoke.forEach(puff=>g.add(puff));
   scene.remove(old); scene.add(g); v.group=g;
   applyVehicleStats(v);
 }
@@ -1491,9 +1843,12 @@ function refreshAllVehicles(){ vehicles.forEach(v=>rebuildVehicle(v)); }
 refreshAllVehicles();
 function spawnVehicleAtParking(v){
   const spots={car:[PARKING_POS.x-3,PARKING_POS.z,.15],moto:[PARKING_POS.x+2.5,PARKING_POS.z+1,-.4],
-    truck:[PARKING_POS.x+1,PARKING_POS.z-7,Math.PI/2]};
+    truck:[PARKING_POS.x+1,PARKING_POS.z-7,Math.PI/2],
+    boat:[DOCK_POS.x+15,DOCK_POS.z+7,Math.PI/2],
+    plane:[HANGAR_POS.x+14,HANGAR_POS.z+12,Math.PI/2]};
   const [x,z,r]=spots[v.kind];
-  v.group.position.set(x,groundH(x,z),z); v.group.rotation.y=r; v.speed=0;
+  v.group.position.set(x,v.kind==='boat'?.08:v.kind==='plane'?.55:groundH(x,z),z);
+  v.group.rotation.set(0,r,0); v.speed=0; v.alt=0; v.pitch=0; v.roll=0; v.vy=0;
 }
 
 
@@ -1509,6 +1864,12 @@ const BUILD_DEFS={
   lamp:{name:'燈',icon:'🏮',cost:{wood:1,stone:1}},
   gardenBed:{name:'菜畦',icon:'🌱',cost:{wood:3,stone:1}},
   fence:{name:'圍欄',icon:'🚧',cost:{wood:2}},
+  toilet:{name:'馬桶',icon:'🚽',cost:{wood:3,stone:2}},
+  shower:{name:'淋浴間',icon:'🚿',cost:{wood:4,iron:2}},
+  sink:{name:'洗手台',icon:'🚰',cost:{wood:2,stone:2}},
+  treadmill:{name:'跑步機',icon:'🏃',cost:{wood:4,iron:3}},
+  benchPress:{name:'臥推椅',icon:'🏋️',cost:{wood:3,iron:3}},
+  dumbbells:{name:'啞鈴架',icon:'💪',cost:{iron:4}},
 };
 function makePiece(type,ghost=false){
   const g=new THREE.Group();
@@ -1540,6 +1901,59 @@ function makePiece(type,ghost=false){
       g.add(sph(.19,mat(M.leaf2),x,.95,0)); }); }
   else if(type==='fence'){ [-1.35,-.45,.45,1.35].forEach(x=>g.add(box(.13,1.05,.13,mat(M.wood),x,.52,0)));
     g.add(box(3,.1,.08,mat(M.wood),0,.88,0)); g.add(box(3,.1,.08,mat(M.wood),0,.42,0)); }
+  else if(type==='toilet'){
+    g.add(box(.72,.55,.95,mat(M.white),0,.32,0));
+    g.add(cyl(.34,.28,.16,mat(M.white),0,.66,.08,14));
+    g.add(box(.72,.85,.24,mat(M.white),0,.85,-.48));
+    g.add(box(.8,.1,1.05,mat(M.plank),0,.05,0));
+  }
+  else if(type==='shower'){
+    g.add(box(1.5,.14,1.5,mat(M.stone),0,.07,0));
+    const glassM=ghost?mat(M.glass):M.glass;
+    g.add(box(1.5,2.3,.07,glassM,0,1.25,-.72));
+    g.add(box(.07,2.3,1.5,glassM,-.72,1.25,0));
+    g.add(cyl(.05,.05,2.2,mat(M.stone),.55,1.2,-.55,7));
+    g.add(cyl(.3,.36,.1,mat(M.stone),.35,2.32,-.4,12));
+    const drops=new THREE.Mesh(new THREE.CylinderGeometry(.42,.55,1.8,12,1,true),
+      new THREE.MeshBasicMaterial({color:0x9fe8ff,transparent:true,opacity:ghost?.25:.18,side:THREE.DoubleSide,depthWrite:false}));
+    drops.position.set(.35,1.35,-.4); g.add(drops);
+  }
+  else if(type==='sink'){
+    g.add(box(1.05,.14,.72,mat(M.white),0,.92,0));
+    g.add(cyl(.34,.26,.18,mat(M.white),0,.98,0,14));
+    g.add(box(.85,.85,.55,mat(M.plank),0,.45,0));
+    g.add(cyl(.045,.045,.5,mat(M.stone),0,1.2,-.28,7));
+    const spout=cyl(.04,.04,.42,mat(M.stone),0,1.42,-.1,7); spout.rotation.x=Math.PI/2; g.add(spout);
+    const mirror=box(.8,.95,.05,ghost?mat(M.glass):new THREE.MeshStandardMaterial({color:0xbfe6ff,metalness:.85,roughness:.12}),0,1.75,-.34);
+    g.add(mirror);
+  }
+  else if(type==='treadmill'){
+    g.add(box(.95,.18,2.3,mat(new THREE.MeshStandardMaterial({color:0x2b2f36,roughness:.8})),0,.22,0));
+    g.add(box(.72,.06,1.9,mat(new THREE.MeshStandardMaterial({color:0x16181b,roughness:.95})),0,.34,-.1));
+    [-.45,.45].forEach(x=>g.add(cyl(.05,.05,1.15,mat(M.stone),x,.85,.95,7)));
+    g.add(box(1.0,.55,.12,mat(new THREE.MeshStandardMaterial({color:0x22303e})),0,1.55,1.02));
+    g.add(box(.72,.34,.05,ghost?mat(M.glass):new THREE.MeshBasicMaterial({color:0x9fe8ff}),0,1.58,1.09));
+  }
+  else if(type==='benchPress'){
+    g.add(box(.55,.16,1.9,mat(new THREE.MeshStandardMaterial({color:0x8e2a3a,roughness:.85})),0,.62,0));
+    [[-.2,-.8],[.2,-.8],[-.2,.8],[.2,.8]].forEach(([x,z])=>g.add(box(.09,.62,.09,mat(M.stone),x,.31,z)));
+    [-.62,.62].forEach(x=>g.add(cyl(.05,.05,1.25,mat(M.stone),x,.72,-.72,7)));
+    const bar=cyl(.04,.04,2.1,mat(M.stone),0,1.38,-.72,7); bar.rotation.z=Math.PI/2; g.add(bar);
+    [-.92,-.78,.78,.92].forEach(x=>{ const plate=cyl(.34,.34,.12,mat(new THREE.MeshStandardMaterial({color:0x23262e,metalness:.6,roughness:.45})),x,1.38,-.72,16);
+      plate.rotation.z=Math.PI/2; g.add(plate); });
+  }
+  else if(type==='dumbbells'){
+    g.add(box(1.7,.12,.6,mat(M.woodDark),0,.55,0));
+    g.add(box(1.7,.12,.6,mat(M.woodDark),0,1.05,0));
+    [-.78,.78].forEach(x=>g.add(box(.1,1.15,.55,mat(M.stone),x,.58,0)));
+    for(let i=0;i<4;i++){ const x=-.6+i*.4;
+      for(const y of [.72,1.22]){
+        const db=new THREE.Group();
+        const grip=cyl(.035,.035,.34,mat(M.stone),0,0,0,7); grip.rotation.z=Math.PI/2; db.add(grip);
+        [-.16,.16].forEach(dx=>db.add(sph(.11+i*.015,mat(new THREE.MeshStandardMaterial({color:0x23262e,metalness:.6,roughness:.45})),dx,0,0)));
+        db.position.set(x,y,0); g.add(db);
+      } }
+  }
   else if(type==='lamp'){ g.add(cyl(.07,.09,1.7,mat(M.woodDark),0,.85,0,7));
     const bulb=sph(.24,ghost?mat(M.white):new THREE.MeshBasicMaterial({color:0xffd98a}),0,1.86,0); g.add(bulb);
     if(!ghost){ const pl=new THREE.PointLight(0xffc978,7,11,1.8); pl.position.y=1.9; g.add(pl); } }
@@ -1570,6 +1984,12 @@ function addRemoteBuild(b){
 suppressSave = true;
 (S.savedBuilds||[]).forEach(b=>{ if(BUILD_DEFS[b.type]) addPlaced(b.type,b.x,b.z,b.rot||0,false); });
 suppressSave = false;
+BODY_FACILITIES.forEach(f=>{
+  const g=makePiece(f.kind);
+  g.position.set(f.x,groundH(f.x,f.z),f.z);
+  if(f.kind==='treadmill') g.rotation.y=Math.PI;
+  scene.add(g);
+});
 
 // ---------- audio (tiny synth) ----------
 let audioCtx=null;
@@ -1621,13 +2041,24 @@ function toggleCamMode(){
 }
 
 // ---------- UI ----------
-const INV_LABELS={wood:'🪵 木材',stone:'🪨 石頭',iron:'🔩 鐵料',ammo:'🧨 子彈',fish:'🐟 生魚',meat:'🍖 生肉',grilledFish:'🍽️ 烤魚',stew:'🍲 燉肉',berry:'🫐 野莓',hide:'🧶 皮革',seed:'🌱 種子',part:'⚙️ 改裝零件',tomato:'🍅 番茄',cabbage:'🥬 高麗菜',carrot:'🥕 紅蘿蔔',corn:'🌽 玉米',pumpkin:'🎃 南瓜',vegSoup:'🥣 蔬菜湯',grilledCorn:'🍢 烤玉米',pumpkinStew:'🍛 南瓜燉肉'};
+const INV_LABELS={wood:'🪵 木材',stone:'🪨 石頭',iron:'🔩 鐵料',ammo:'🧨 子彈',fish:'🐟 生魚',meat:'🍖 生肉',grilledFish:'🍽️ 烤魚',stew:'🍲 燉肉',berry:'🫐 野莓',hide:'🧶 皮革',seed:'🌱 種子',part:'⚙️ 改裝零件',repairKit:'🧰 維修包',waterBottle:'💧 水瓶',bandage:'🩹 繃帶',splint:'🦴 夾板',medicine:'💊 藥膏藥丸',tomato:'🍅 番茄',cabbage:'🥬 高麗菜',carrot:'🥕 紅蘿蔔',corn:'🌽 玉米',pumpkin:'🎃 南瓜',vegSoup:'🥣 蔬菜湯',grilledCorn:'🍢 烤玉米',pumpkinStew:'🍛 南瓜燉肉'};
 let toastTimer=null;
 function toast(msg,ms=2600){ const t=$('toast'); t.textContent=msg; t.classList.remove('hidden');
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.add('hidden'),ms); }
 function refreshHUD(){
   $('hpFill').style.width=clamp(S.hp,0,100)+'%'; $('hpText').textContent=Math.round(S.hp);
   $('hungerFill').style.width=clamp(S.hunger,0,100)+'%'; $('hungerText').textContent=Math.round(S.hunger);
+  for(const [fill,text,key] of [['thirstFill','thirstText','thirst'],
+      ['toiletFill','toiletText','toiletNeed'],['hygieneFill','hygieneText','hygiene'],
+      ['energyFill','energyText','energy']]){
+    const f=$(fill),tx=$(text); if(f) f.style.width=clamp(S[key],0,100)+'%';
+    if(tx) tx.textContent=Math.round(S[key]);
+  }
+  const stMax=staminaMax();
+  if($('staminaFill')) $('staminaFill').style.width=clamp(S.stamina/stMax*100,0,100)+'%';
+  if($('staminaText')) $('staminaText').textContent=Math.round(S.stamina);
+  if($('bodyStatus')){ const m=bodyMood();
+    $('bodyStatus').textContent=`${m.icon} ${m.text}・🏋️ 健身 ${Math.round(S.fitness)}`; }
   const bagUsed=backpackSlotsUsed(), bagCap=backpackCapacity();
   $('inventory').innerHTML=`<div class="invItem">🎒 背包 <b>${bagUsed}/${bagCap}</b>（I）</div>`
     +['wood','stone','iron','ammo'].map(k=>
@@ -1657,7 +2088,7 @@ function toggleBuild(force){
 }
 // ---------- 背包 / 車輛儲物 ----------
 let bagTab='全部', bagSelected=null; // {source:'bag'|'vehicle',kind:'item'|'weapon'|'outfit',id}
-const backpackCapacity=()=>BACKPACK_TIERS[S.backpackTier].slots;
+const backpackCapacity=()=>BACKPACK_TIERS[S.backpackTier].slots+Math.floor((S.fitness||0)/25)*5; // 健身增加負重
 function backpackSlotsUsed(){
   let used=S.weapons.length; // each carried weapon takes one slot
   for(const k of ITEM_KEYS) if(S.inv[k]>0) used+=Math.ceil(S.inv[k]/ITEM_DEFS[k].stack);
@@ -1687,9 +2118,10 @@ function maxAddToVehicle(kind,key){
 }
 function nearestVehicleForStorage(){
   if(S.vehicle) return S.vehicle;
-  let best=null,bd=4.8;
+  let best=null,bd=10;
   for(const v of vehicles){ const d=dist2D(player.position,v.group.position);
-    if(d<bd){ bd=d; best=v; } }
+    const lim=v.kind==='boat'?10:v.kind==='plane'?8:4.8;
+    if(d<lim&&d<bd){ bd=d; best=v; } }
   return best;
 }
 function backpackFullHint(){
@@ -1913,6 +2345,7 @@ function openVehicleStorage(){
 }
 // ---------- 新手教學（短，6 步，可跳過） ----------
 const TUTORIAL_STEPS=[
+  {icon:'🛏️',title:'第一步：先蓋一張床',text:'先按 B 建造一張床放在家裡（材料一開始就夠）。以後受傷昏倒或出事，都會在自己的床上醒來；沒床只能在營火旁醒。'},
   {icon:'🧭',title:'移動和鏡頭',text:'電腦用 WASD 移動、拖曳畫面轉鏡頭；手機用左邊搖桿，拖曳右半畫面看四周。按 M 可以看大地圖。'},
   {icon:'🪓',title:'收集和互動',text:'靠近樹、石頭、廢鐵、湖邊或營火，按 E（手機按「互動」）就能砍樹、挖礦、釣魚和煮飯。'},
   {icon:'🎒',title:'背包和製作',text:'按 I 開大背包，東西會自動堆疊。按 C 開工作台，可以造槍、做子彈，也能便宜升級更大的背包。'},
@@ -1920,6 +2353,10 @@ const TUTORIAL_STEPS=[
   {icon:'🚗',title:'開車兜風',text:'靠近機車、汽車或卡車按 E 上車，WASD 駕駛。按 V 切換第一／第三人稱，第一人稱有歐卡式駕駛艙。'},
   {icon:'🚙',title:'背包滿了搬上車',text:'背包滿了不用丟：走到車旁按 T，把東西搬到車上。機車 40 格起、汽車 100 格起、卡車 240 格起，夥伴也能共用。'},
   {icon:'🌱',title:'車庫和菜園',text:'家旁邊有停車區，按 P 選車和改裝；菜園按 E 種菜澆水收成。地圖上還會隨機出現補給箱，靠近按 E 撿。'},
+  {icon:'🧭',title:'導航和儀表板',text:'按 M 開大地圖，點地圖或選地點就會導航，車內有大導航機和擬真儀表（時速、轉速、油量、故障燈）。故障燈亮按 U 維修，車庫和加油站修車很便宜。東邊碼頭有大遊艇，南邊機場有小飛機。'},
+  {icon:'🧍',title:'照顧身體',text:'左上角有血條、飽食、口渴、廁所、清潔、精力和體力。按 O 看身體狀態：吃東西、喝水、去家裡浴室上廁所洗澡、健身角運動、睡覺補精力。'},
+  {icon:'🩹',title:'受傷和野獸',text:'摔傷、車禍、野豬衝撞、狼和熊攻擊會流血、骨折或燒傷，走路變慢還會掉血。工作台便宜做繃帶、夾板、藥膏藥丸治療。野獸靠近會警告，別貼太近。'},
+  {icon:'⚠️',title:'拋錨和死亡掉落',text:'車、遊艇、飛機久沒保養可能半路拋錨（故障燈和異音先警告）。飛機引擎故障就滑翔迫降，遊艇漏水快用維修包。真的出事會在床上醒來，背包掉在原地 1 小時，地圖有 🎒 標記可回去撿，夥伴也能幫你守／撿。'},
 ];
 let tutorialIndex=0;
 function tutorialRender(){
@@ -1980,6 +2417,12 @@ function craftRender(){
     <small>${AMMO_RECIPE.desc}・目前子彈 ${S.inv.ammo} 發</small>
     <small>材料：${costText(AMMO_RECIPE.cost)}</small></div>
     <button class="craftBtn" id="craftAmmo" ${canAfford(AMMO_RECIPE.cost)&&canAddToBackpack('ammo',AMMO_RECIPE.gain)?'':'disabled'}>製作</button></div>`
+    +[['bandage','🩹 繃帶',{wood:1,berry:1},'止血，治療流血'],
+       ['splint','🦴 夾板',{wood:2},'固定骨折，恢復走路'],
+       ['medicine','💊 藥膏藥丸',{berry:2},'治燒傷、回血']]
+      .map(([id,name,cost,desc])=>`<div class="craftRow"><div>${name}
+        <small>${desc}・目前 ${S.inv[id]} 個・材料：${costText(cost)}</small></div>
+        <button class="craftBtn" data-med="${id}" ${canAfford(cost)&&canAddToBackpack(id,1)?'':'disabled'}>製作</button></div>`).join('')
     +backpackUpgradeHtml()
     +`<p class="panelNote">🎒 背包 ${backpackSlotsUsed()}/${backpackCapacity()} 格・目前材料：🪵 ${S.inv.wood}　🪨 ${S.inv.stone}　🔩 ${S.inv.iron}（挖石頭、撿小鎮廢鐵都拿得到鐵料）</p>`;
   document.querySelectorAll('[data-craft]').forEach(b=>b.onclick=()=>{
@@ -1999,6 +2442,15 @@ function craftRender(){
     beep(760,.14,'triangle',.08); toast(`🧨 子彈 +${AMMO_RECIPE.gain}（共 ${S.inv.ammo} 發）`);
     refreshHUD(); craftRender(); save();
   };
+  document.querySelectorAll('[data-med]').forEach(b=>b.onclick=()=>{
+    const costs={bandage:{wood:1,berry:1},splint:{wood:2},medicine:{berry:2}};
+    const id=b.dataset.med;
+    if(!canAfford(costs[id])||!canAddToBackpack(id,1)) return;
+    payCost(costs[id]); S.inv[id]++;
+    beep(820,.15,'triangle',.08);
+    toast(`🩹 做好了 ${ITEM_DEFS[id].name}（共 ${S.inv[id]} 個），按 O 治療傷勢`);
+    refreshHUD(); craftRender(); save();
+  });
   const bpBtn=$('craftBackpack');
   if(bpBtn) bpBtn.onclick=()=>{
     const next=BACKPACK_TIERS[S.backpackTier+1];
@@ -2033,7 +2485,7 @@ function openWardrobe(){ wardrobeRender(); $('wardrobePanel').classList.remove('
 let garageKind='car';
 function garageRender(){
   const kind=garageKind, sel=S.vehicleSel[kind], mods=modsFor(sel);
-  $('garageTabs').innerHTML=[['car','🚗 汽車'],['moto','🏍️ 機車'],['truck','🚛 卡車']]
+  $('garageTabs').innerHTML=[['car','🚗 汽車'],['moto','🏍️ 機車'],['truck','🚛 卡車'],['boat','🛥️ 遊艇'],['plane','🛩️ 飛機']]
     .map(([k,label])=>`<button class="bagTab ${kind===k?'sel':''}" data-garage-kind="${k}">${label}</button>`).join('');
   document.querySelectorAll('[data-garage-kind]').forEach(b=>b.onclick=()=>{ garageKind=b.dataset.garageKind; garageRender(); });
   $('vehicleList').innerHTML=VEHICLE_MODELS[kind].map(m=>{
@@ -2044,7 +2496,7 @@ function garageRender(){
       ${m.icon} <b>${m.name}</b>${active?'（使用中）':owned?'（已擁有）':''}
       <small>${m.desc}${m.speed?'・速度更快':''}</small>
       ${!owned?`<small>解鎖材料：${costText(m.cost||{})}（很便宜）</small>`:''}</div>
-      ${active?`<button class="craftBtn owned" data-spawn-vehicle="${kind}">停到停車區</button>`
+      ${active?`<button class="craftBtn owned" data-spawn-vehicle="${kind}">${kind==='boat'?'停到碼頭':kind==='plane'?'停到機棚':'停到停車區'}</button>`
         :owned?`<button class="craftBtn" data-select-vehicle="${m.id}">選這台</button>`
         :`<button class="craftBtn" data-unlock-vehicle="${m.id}" ${canAfford(m.cost||{})?'':'disabled'}>解鎖</button>`}
       </div>`;
@@ -2054,7 +2506,7 @@ function garageRender(){
     const v=vehicles.find(x=>x.kind===kind);
     rebuildVehicle(v); if(S.vehicle!==v) spawnVehicleAtParking(v);
     const m=vehicleModel(kind,b.dataset.selectVehicle);
-    toast(`${m.icon} 換成${m.name}，已停在家園停車區`);
+    toast(`${m.icon} 換成${m.name}，已停在${kind==='boat'?'海灣碼頭':kind==='plane'?'小機場機棚':'家園停車區'}`);
     netSend({type:'action',text:`${S.name} 換了${m.name} ${m.icon}`});
     beep(760,.15,'triangle',.08); refreshHUD(); garageRender(); save(true);
   });
@@ -2063,7 +2515,7 @@ function garageRender(){
     if(!canAfford(m.cost||{})) return;
     payCost(m.cost||{}); S.ownedVehicles.push(m.id); S.vehicleSel[kind]=m.id;
     const v=vehicles.find(x=>x.kind===kind); rebuildVehicle(v); spawnVehicleAtParking(v);
-    toast(`🎉 解鎖${m.icon} ${m.name}！已停到停車區`);
+    toast(`🎉 解鎖${m.icon} ${m.name}！已停到${kind==='boat'?'碼頭':kind==='plane'?'機棚':'停車區'}`);
     netSend({type:'action',text:`${S.name} 解鎖了${m.name} ${m.icon}`});
     beep(980,.22,'triangle',.09); refreshHUD(); garageRender(); save(true);
   });
@@ -2323,7 +2775,18 @@ addEventListener('keydown',e=>{
   if(!S.started) return;
   const k=e.key.toLowerCase(); keys[k]=true;
   if(k==='e') interact();
-  if(k==='f') S.vehicle?horn():shoot();
+  if(k==='enter'&&S.vehicle) toggleEngine();
+  if(k==='y'&&S.vehicle){ S.seatbelt=!S.seatbelt;
+    toast(S.seatbelt?'💺 安全帶繫好了':'💺 安全帶解開'); beep(760,.1,'triangle',.06); }
+  if(k==='o') $('bodyPanel').classList.contains('hidden')?openBody():$('bodyPanel').classList.add('hidden');
+  if(k==='4') drinkWater();
+  if(k==='u') $('repairPanel').classList.contains('hidden')?openRepair():$('repairPanel').classList.add('hidden');
+  if(k==='f'&&S.vehicle?.kind==='plane'){
+    S.vehicle.flaps=[0,15,30][([0,15,30].indexOf(S.vehicle.flaps||0)+1)%3];
+    toast(`🛩️ 襟翼 ${S.vehicle.flaps}°${S.vehicle.flaps?'（起降更穩、速度上限降低）':''}`);
+  }
+  else if(k==='f'&&S.vehicle?.kind==='boat'&&Math.abs(S.vehicle.speed)<1.2) startFishing();
+  else if(k==='f') S.vehicle?horn():shoot();
   if(k==='q') eat();
   if(k==='b') toggleBuild();
   if(k==='r'&&S.buildMode) S.buildRot+=Math.PI/4;
@@ -2334,7 +2797,12 @@ addEventListener('keydown',e=>{
   if(k==='c') $('craftPanel').classList.contains('hidden')?openCraft():$('craftPanel').classList.add('hidden');
   if(k==='p') $('garagePanel').classList.contains('hidden')?openGarage():$('garagePanel').classList.add('hidden');
   if(k==='j') $('gardenPanel').classList.contains('hidden')?openGarden():$('gardenPanel').classList.add('hidden');
-  if(k==='g') $('wardrobePanel').classList.contains('hidden')?openWardrobe():$('wardrobePanel').classList.add('hidden');
+  if(k==='g'&&S.vehicle?.kind==='plane'){
+    if((S.vehicle.alt||0)<3&&!S.vehicle.gearDown){ toast('🛬 太低了，起落架保持放下'); }
+    else { S.vehicle.gearDown=!S.vehicle.gearDown;
+      toast(S.vehicle.gearDown?'🛬 起落架已放下':'🛩️ 起落架已收起（降落前記得按 G 放下）'); }
+  }
+  else if(k==='g') $('wardrobePanel').classList.contains('hidden')?openWardrobe():$('wardrobePanel').classList.add('hidden');
   if(k==='v') toggleCamMode();
   if(k==='l'&&S.vehicle){ S.headlights=!(S.headlights??(sun.intensity<.45));
     toast(S.headlights?'💡 車燈開':'💡 車燈關'); }
@@ -2388,6 +2856,16 @@ $('btnGarage').onclick=()=>openGarage();
 $('btnGarden').onclick=()=>openGarden();
 $('btnWeapon').onclick=()=>cycleWeapon();
 $('btnCam').onclick=()=>toggleCamMode();
+$('btnNav').onclick=()=>toggleMap();
+$('btnRepairTop').onclick=()=>openRepair();
+$('btnBody').onclick=()=>openBody();
+$('btnRepair').onclick=()=>openRepair();
+$('btnEngine').onclick=()=>toggleEngine();
+$('btnSeatbelt').onclick=()=>{ S.seatbelt=!S.seatbelt;
+  toast(S.seatbelt?'💺 安全帶繫好了':'💺 安全帶解開'); };
+$('btnHazard').onclick=()=>{ S.hazard=!S.hazard;
+  toast(S.hazard?'⚠️ 雙黃燈開（故障警示）':'⚠️ 雙黃燈關'); };
+$('navCancel').onclick=()=>cancelNavigation();
 $('minimap').onclick=()=>toggleMap();
 
 const touchDrive={gas:false,brake:false,left:false,right:false};
@@ -2417,6 +2895,8 @@ function eatItem(item){
   if(!food||S.inv[item]<=0) return false;
   S.inv[item]--;
   S.hunger=clamp(S.hunger+(food.hunger||0),0,100);
+  S.toiletNeed=clamp(S.toiletNeed-8,0,100);
+  S.thirst=clamp(S.thirst+4,0,100);
   S.hp=clamp(S.hp+(food.hp||0),0,100);
   const msgs={stew:'🍲 燉肉真香，整個人都暖了',grilledFish:'🍽️ 烤魚外酥內嫩',
     berry:'🫐 野莓酸酸甜甜',fish:'🤢 生魚…還是煮熟比較好',meat:'🤢 生肉下肚，肚子怪怪的'};
@@ -2432,10 +2912,26 @@ function eat(){
 function nearestInteract(){
   const p=player.position;
   if(S.vehicle) return {kind:'exitVehicle',label:`E 下${S.vehicle.name}`};
+  if(S.dropBag&&Math.hypot(player.position.x-S.dropBag.x,player.position.z-S.dropBag.z)<3.4)
+    return {kind:'dropbag',label:'E 撿回掉落包 🎒'};
+  if(remoteDropBag&&Math.hypot(player.position.x-remoteDropBag.bag.x,player.position.z-remoteDropBag.bag.z)<3.4)
+    return {kind:'remoteDropbag',label:`E 幫 ${remoteDropBag.bag.owner||'夥伴'} 撿掉落包 🎒`};
+  const facility=nearestBodyFacility();
+  if(facility) return {kind:'body',facility,
+    label:facility.kind==='toilet'?`E 上廁所 🚽`
+      :facility.kind==='shower'?`E 洗澡 🚿`
+      :facility.kind==='sink'?`E 洗手／裝水 🚰`
+      :`E 健身 ${facility.icon} ${facility.name}`};
   const loot=nearestLoot();
   if(loot) return {kind:'loot',loot,label:`E 撿${loot.name} ${loot.icon}`};
-  for(const v of vehicles) if(dist2D(p,v.group.position)<3.4)
-    return {kind:'vehicle',v,label:`E 駕駛${v.name} ${v.icon}`};
+  for(const v of vehicles) if(dist2D(p,v.group.position)<(v.kind==='boat'?9:v.kind==='plane'?7:3.4))
+    return {kind:'vehicle',v,label:v.kind==='boat'?`E 上${v.name} ${v.icon}（W/S 油門桿、A/D 舵）`
+      :v.kind==='plane'?`E 上${v.name} ${v.icon}（W 油門、↓ 拉機頭起飛）`
+      :`E 駕駛${v.name} ${v.icon}`};
+  if(Math.hypot(p.x-DOCK_POS.x,p.z-DOCK_POS.z)<10)
+    return {kind:'garage',label:'E 海灣碼頭・選遊艇／維修 ⛵'};
+  if(Math.hypot(p.x-HANGAR_POS.x,p.z-HANGAR_POS.z)<14)
+    return {kind:'garage',label:'E 小機場機棚・選飛機／維修 🛩️'};
   if(Math.hypot(p.x-PARKING_POS.x,p.z-PARKING_POS.z)<8.5)
     return {kind:'garage',label:'E 車庫・選車／改裝 🚙'};
   if(Math.hypot(p.x-GARDEN_POS.x,p.z-GARDEN_POS.z)<8)
@@ -2457,22 +2953,45 @@ function interact(){
   if(!S.started||S.fishing) return;
   const it=nearestInteract(); if(!it) return;
   if(it.kind==='exitVehicle'){
-    const v=S.vehicle; S.vehicle=null;
+    const v=S.vehicle;
+    if(v.kind==='plane'&&(v.alt||0)>3){ toast('🛩️ 還在天上，先降落再下飛機'); return; }
+    if(Math.abs(v.speed)>6){ toast('⚠️ 速度太快，先停下來再下車'); return; }
+    S.vehicle=null; S.seatbelt=false;
     player.visible=true;
-    const side=new THREE.Vector3(1.6,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),v.group.rotation.y);
+    const sideDist=v.kind==='boat'?3.4:v.kind==='plane'?2.6:1.6;
+    const side=new THREE.Vector3(sideDist,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),v.group.rotation.y);
     player.position.copy(v.group.position).add(side);
     engineSound(false); S.indicator=0;
     toast(`下車了，兜風愉快 🌤️`); save(); return;
   }
   if(it.kind==='vehicle'){
     S.vehicle=it.v; player.visible=false; toggleBuild(false);
-    toast(`${it.v.icon} 駕駛${it.v.name}：WASD 行駛、V 第一人稱、E 下車（油量 ${Math.round(S.fuel)}%）`);
+    if(!it.v.dash.engineOn) toggleEngine();
+    const h=healthForVehicle(it.v), warns=warningLightsFor(it.v);
+    toast(it.v.kind==='boat'
+      ? `${it.v.icon} ${it.v.name}：W/S 油門桿、A/D 舵、V 駕駛艙、停船按 F 甲板釣魚、M 導航（油量 ${Math.round(S.fuel)}%）`
+      : it.v.kind==='plane'
+      ? `${it.v.icon} ${it.v.name}：W 加油門加速、↓ 拉機頭起飛、A/D 傾斜、F 襟翼、G 起落架、V 駕駛艙（油量 ${Math.round(S.fuel)}%）`
+      : `${it.v.icon} 駕駛${it.v.name}：WASD 行駛、V 第一人稱大儀表、Y 安全帶、M 導航、U 維修（油量 ${Math.round(S.fuel)}%）`,
+      5200);
+    if(warns.some(w=>w.level==='red'))
+      setTimeout(()=>toast(`⚠️ 故障燈亮：${warns.filter(w=>w.level==='red').map(w=>w.label).join('、')}，按 U 維修`,4600),900);
     beep(220,.25,'sawtooth',.06); return;
   }
   if(it.kind==='refuel'){
     if(S.fuel>96){ toast('⛽ 油箱已經滿了'); return; }
     S.fuel=100; beep(520,.25,'triangle',.08);
     toast(`⛽ ${it.gs.name}加滿油！免費的，安心兜風`); save(true); return;
+  }
+  if(it.kind==='dropbag'){ recoverDropBag(false); return; }
+  if(it.kind==='remoteDropbag'){ recoverDropBag(true); return; }
+  if(it.kind==='body'){
+    const f=it.facility;
+    if(f.kind==='toilet') useToilet();
+    else if(f.kind==='shower') takeShower();
+    else if(f.kind==='sink'){ washHands(); fillWaterBottles(); }
+    else workout(f.kind);
+    return;
   }
   if(it.kind==='loot'){ pickupLoot(it.loot); return; }
   if(it.kind==='garage'){ openGarage(); return; }
@@ -2555,12 +3074,16 @@ function shoot(){
     const cone=S.weapon==='shotgun'?.93:S.weapon==='sniper'?.985:.965;
     if(dot>cone&&d<bestScore){ bestScore=d; hit=a; } }
   if(hit){
-    hit.hp-=w.dmg+(S.weapon==='shotgun'&&bestScore<12?2:0); hit.state='flee'; hit.timer=3.5;
+    hit.hp-=w.dmg+(S.weapon==='shotgun'&&bestScore<12?2:0);
+    if(['boar','wolf','bear'].includes(hit.kind)&&hit.hp>2){ hit.state='attack'; hit.timer=6; }
+    else { hit.state='flee'; hit.timer=3.5; }
     hit.dir=Math.atan2(hit.group.position.x-player.position.x,hit.group.position.z-player.position.z);
     if(hit.hp<=0){
       scene.remove(hit.group);
       if(hit.kind==='deer'){ gain('meat',2); gain('hide',1); toast('🦌 獵到鹿！生肉 +2、皮革 +1'); }
       else if(hit.kind==='boar'){ gain('meat',3); gain('hide',1); toast('🐗 獵到野豬！生肉 +3、皮革 +1'); }
+      else if(hit.kind==='wolf'){ gain('meat',3); gain('hide',2); toast('🐺 獵到狼！生肉 +3、皮革 +2'); }
+      else if(hit.kind==='bear'){ gain('meat',6); gain('hide',3); toast('🐻 獵到熊！生肉 +6、皮革 +3'); }
       else { gain('meat',1); toast('🐰 獵到兔子！生肉 +1'); }
       netSend({type:'action',text:`${S.name} 打獵成功 🏹`});
       setTimeout(()=>{ // respawn elsewhere
@@ -2607,6 +3130,9 @@ function ensureRemote(m){
   if(!av){
     av=makePerson({shirt:0x37b6a2,pants:0x44475a,longHair:true});
     av.add(nameSprite((m.name||'隊友')+' 💚','#a7f3d0'));
+    const bodySprite=nameSprite('😊','#ffffff');
+    bodySprite.scale.set(.9,.55,1); bodySprite.position.y=2.85; av.add(bodySprite);
+    av.userData.bodySprite=bodySprite; av.userData._bodyIcon='😊';
     av.position.set(m.x||0,m.y||0,m.z||0);
     av.userData.target=new THREE.Vector3(m.x||0,m.y||0,m.z||0);
     av.userData.netSpeed=0; av.userData.remoteName=m.name||'隊友';
@@ -2617,7 +3143,7 @@ function ensureRemote(m){
   return av;
 }
 function syncRemoteVehicle(av,m){
-  const kind=['car','moto','truck'].includes(m.veh)?m.veh:null;
+  const kind=['car','moto','truck','boat','plane'].includes(m.veh)?m.veh:null;
   if(!kind){
     if(av.userData.vehicleGroup){ scene.remove(av.userData.vehicleGroup); av.userData.vehicleGroup=null; av.userData.vehicleSig=''; }
     av.visible=true; return;
@@ -2634,7 +3160,7 @@ function syncRemoteVehicle(av,m){
   g.position.copy(av.position); g.position.y=groundH(av.position.x,av.position.z);
   g.rotation.y=av.rotation.y;
   av.visible=true; // driver sits on/in it (approx)
-  av.position.y=g.position.y+(kind==='truck'?.85:kind==='car'?.15:.55);
+  av.position.y=g.position.y+(kind==='truck'?.85:kind==='car'?.15:kind==='boat'?1.6:kind==='plane'?.9:.55);
 }
 function removeRemote(id,name){
   const av=remotes.get(id); if(!av) return;
@@ -2668,7 +3194,7 @@ function handleNetMessage(m){
   else if(m.type==='join'){ ensureRemote(m); toast(`💚 ${m.name||'隊友'} 加入房間 ${S.room}`,3400);
     netSend({type:'state',x:+player.position.x.toFixed(2),y:+player.position.y.toFixed(2),
       z:+player.position.z.toFixed(2),rot:+player.rotation.y.toFixed(3),speed:0,
-      outfit:S.outfit,weapon:S.weapon,...vehicleNetFields()}); }
+      outfit:S.outfit,weapon:S.weapon,bodyIcon:bodyIcon(),fitness:Math.round(S.fitness),...vehicleNetFields()}); }
   else if(m.type==='leave') removeRemote(m.from,m.name);
   else if(m.type==='state'){
     const av=ensureRemote(m);
@@ -2677,6 +3203,14 @@ function handleNetMessage(m){
     if(OUTFIT_IDS.has(m.outfit)&&av.userData.outfitId!==m.outfit) applyOutfit(av,m.outfit);
     if(WEAPONS[m.weapon]) setHeldWeapon(av,m.weapon);
     syncRemoteVehicle(av,m);
+    av.userData.vehSmoke=!!m.vehSmoke; av.userData.vehHazard=!!m.vehHazard;
+    if(m.bodyIcon&&av.userData._bodyIcon!==m.bodyIcon){
+      av.userData._bodyIcon=m.bodyIcon;
+      if(av.userData.bodySprite) av.remove(av.userData.bodySprite);
+      const sprite=nameSprite(m.bodyIcon,'#ffffff');
+      sprite.scale.set(.9,.55,1); sprite.position.y=2.85;
+      av.add(sprite); av.userData.bodySprite=sprite;
+    }
   }
   else if(m.type==='loot'){
     claimedLootIds.add(m.lootId);
@@ -2702,6 +3236,23 @@ function handleNetMessage(m){
     refreshHUD(); backpackRender(); save(true);
     if(m.text) toast('💬 '+m.text,2600);
   }
+  else if(m.type==='dropbag'){
+    if(m.bag&&m.bag.expiresAt>Date.now()){
+      if(remoteDropBag?.mesh) scene.remove(remoteDropBag.mesh);
+      remoteDropBag={bag:m.bag,mesh:dropBagVisual(m.bag,true)};
+    }
+    if(m.text) toast('🎒 '+m.text,5200);
+  }
+  else if(m.type==='claimbag'){
+    if(m.owner===S.name&&S.dropBag){
+      S.dropBag=null; refreshDropBagVisual(); save(true);
+    }
+    if(remoteDropBag&&remoteDropBag.bag.owner===m.owner){
+      if(remoteDropBag.mesh) scene.remove(remoteDropBag.mesh);
+      remoteDropBag=null;
+    }
+    if(m.text) toast('🎒 '+m.text,4200);
+  }
   else if(m.type==='action') toast('💬 '+m.text,3200);
   else if(m.type==='hello') netSend({type:'action',text:`${S.name} 也在房間裡 👋`});
 }
@@ -2713,7 +3264,8 @@ function seedBuilds(){
 function vehicleNetFields(){
   if(!S.vehicle) return {veh:null};
   const kind=S.vehicle.kind, modelId=S.vehicleSel[kind];
-  return {veh:kind,vehModel:modelId,vehMods:modsFor(modelId)};
+  return {veh:kind,vehModel:modelId,vehMods:modsFor(modelId),
+    vehSmoke:!!S.vehicle._smoke,vehHazard:!!S.hazard};
 }
 function seedGarden(){
   netSend({type:'garden',mode:'seed',garden:cleanGarden(S.garden)});
@@ -2788,6 +3340,858 @@ function applySky(){
   $('clock').textContent=`${night?'🌙':'☀️'} 第 ${S.day} 天 ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
 }
 
+// ---------- 導航系統 + 擬真儀表 + 車輛故障 ----------
+function healthForModel(modelId){
+  if(!S.vehicleHealth[modelId]) S.vehicleHealth[modelId]=defaultVehicleHealth();
+  return S.vehicleHealth[modelId];
+}
+function healthForVehicle(v){ return healthForModel(S.vehicleSel[v.kind]); }
+function vehicleWearScore(h){
+  return Math.min(h.engine,h.oil,h.coolant,h.tires,h.brakes,h.battery,h.body);
+}
+function warningLightsFor(v){
+  const h=healthForVehicle(v), out=[];
+  const add=(icon,label,level)=>out.push({icon,label,level});
+  if(h.engine<45) add('🔥','引擎故障',h.engine<20?'red':'amber');
+  if(h.oil<35) add('🛢️','機油不足',h.oil<15?'red':'amber');
+  if((v.dash?.temp||0)>102||h.coolant<35) add('🌡️','水溫高',(v.dash?.temp||0)>112?'red':'amber');
+  if(h.battery<35) add('🔋','電瓶',h.battery<15?'red':'amber');
+  if(h.brakes<40) add('🛑','煞車',h.brakes<18?'red':'amber');
+  if(h.tires<40) add(v.kind==='plane'?'🛞':'🛞',v.kind==='plane'?'輪胎':'胎壓/輪胎',h.tires<15?'red':'amber');
+  if(S.fuel<15) add('⛽','油量低',S.fuel<6?'red':'amber');
+  if(h.fuelLeak) add('💧','漏油','red');
+  if(!S.seatbelt&&Math.abs(v.speed)>2&&v.kind!=='boat') add('💺','安全帶','red');
+  if(S.hazard) add('⚠️','雙黃燈','amber');
+  if(S.headlights) add('💡','車燈','ok');
+  if(v.kind==='plane'&&v.stallWarn) add('⚠️','失速警告','red');
+  if(v.kind==='plane'&&!v.gearDown&&(v.alt||0)<18&&Math.abs(v.speed)>8) add('🛬','起落架未放','red');
+  if(v.kind==='boat'&&(v.depth??9)<1.2) add('⚓','水深不足','amber');
+  return out;
+}
+function damageVehicle(v,amount,reason){
+  const h=healthForVehicle(v);
+  h.body=clamp(h.body-amount,0,100);
+  h.engine=clamp(h.engine-amount*.55,0,100);
+  h.tires=clamp(h.tires-amount*.35,0,100);
+  if(amount>7&&Math.random()<.45) h.fuelLeak=true;
+  if(amount>4) toast(`💥 ${reason}！車身受損${h.fuelLeak?'，還開始漏油':''}，按 U 維修`,4200);
+  beep(90,.35,'square',.1); save(true);
+}
+function repairContext(){
+  const p=player.position;
+  const nearGarage=Math.hypot(p.x-PARKING_POS.x,p.z-PARKING_POS.z)<14
+    ||Math.hypot(p.x-DOCK_POS.x,p.z-DOCK_POS.z)<16
+    ||Math.hypot(p.x-HANGAR_POS.x,p.z-HANGAR_POS.z)<20;
+  const nearGas=GAS_STATIONS.some(gs=>Math.hypot(p.x-gs.x,p.z-gs.z)<13);
+  if(nearGarage) return {id:'garage',name:'🏠 家園車庫／碼頭／機棚',quality:100,costMul:1};
+  if(nearGas) return {id:'gas',name:'⛽ 加油站維修',quality:100,costMul:1};
+  return {id:'roadside',name:'🧰 路邊應急維修',quality:72,costMul:0};
+}
+const REPAIR_COSTS={engine:{part:2,iron:2},oil:{part:1},coolant:{part:1,iron:1},
+  tires:{part:1,hide:1},brakes:{part:1,iron:1},battery:{part:1,iron:1},body:{wood:3,iron:2}};
+let repairKind=null;
+function repairVehicleKind(){
+  if(S.vehicle) return S.vehicle.kind;
+  const near=nearestVehicleForStorage(); if(near) return near.kind;
+  return repairKind||garageKind||'car';
+}
+function repairRender(){
+  const kind=repairVehicleKind(); repairKind=kind;
+  const v=vehicles.find(x=>x.kind===kind), model=vehicleModel(kind,S.vehicleSel[kind]);
+  const h=healthForVehicle(v), ctx=repairContext();
+  $('repairNote').innerHTML=`${model.icon} <b>${model.name}</b>・里程 ${h.odometer.toFixed(1)} km・小計 ${h.trip.toFixed(1)} km<br>`
+    +`目前：<b>${ctx.name}</b>${ctx.id==='roadside'
+      ?`（用維修包 🧰×1 + 改裝零件 ⚙️×1，最多修到 ${ctx.quality}%，目前維修包 ${S.inv.repairKit} 個）`
+      :'（材料很便宜，修到 100%）'}${h.fuelLeak?'<br>💧 <b style="color:#ff9d9d">正在漏油，修引擎或車身可止漏</b>':''}`;
+  $('repairList').innerHTML=VEHICLE_PARTS.map(part=>{
+    const val=Math.round(h[part.id]);
+    const cost=ctx.id==='roadside'?{repairKit:1,part:1}:REPAIR_COSTS[part.id];
+    const done=val>=ctx.quality;
+    return `<div class="craftRow"><div>${part.icon} <b>${part.name} ${val}%</b>
+      <small>${part.desc}${val<35?'・⚠️ 故障燈已亮':''}</small>
+      <div class="healthBar"><div style="width:${val}%"></div></div>
+      ${!done?`<small>維修材料：${costText(cost)}</small>`:''}</div>
+      ${done?'<button class="craftBtn owned" disabled>良好</button>'
+        :`<button class="craftBtn" data-repair="${part.id}" ${canAfford(cost)?'':'disabled'}>維修</button>`}
+      </div>`;
+  }).join('')
+  +`<div class="craftRow"><div>⛽ <b>加油（目前 ${Math.round(S.fuel)}%）</b><small>${ctx.id==='roadside'?'路邊不能加油，去加油站、碼頭或機棚':'車庫／碼頭／機棚／加油站免費加滿'}</small></div>
+    <button class="craftBtn" id="refuelBtn" ${ctx.id==='roadside'||S.fuel>96?'disabled':''}>加滿油</button></div>`
+  +`<div class="craftRow"><div>🧰 <b>做維修包</b><small>木材×2＋鐵料×1＋改裝零件×1，路上應急修車用（目前 ${S.inv.repairKit} 個）</small></div>
+    <button class="craftBtn" id="craftRepairKit" ${canAfford({wood:2,iron:1,part:1})?'':'disabled'}>製作</button></div>`
+  +`<div class="craftRow"><div>✨ <b>全車保養</b><small>${ctx.id==='roadside'?'路邊只能逐項應急；回車庫或加油站可全車保養':'機油、冷卻、輪胎、煞車、電瓶一次保養好，改裝零件×3'}</small></div>
+    ${ctx.id==='roadside'?'<button class="craftBtn owned" disabled>回車庫</button>'
+      :`<button class="craftBtn" id="fullService" ${canAfford({part:3})?'':'disabled'}>全車保養</button>`}</div>`;
+  document.querySelectorAll('[data-repair]').forEach(b=>b.onclick=()=>{
+    const part=b.dataset.repair;
+    const cost=ctx.id==='roadside'?{repairKit:1,part:1}:REPAIR_COSTS[part];
+    if(!canAfford(cost)) return;
+    payCost(cost); h[part]=ctx.quality;
+    if(part==='engine'||part==='body'){ h.fuelLeak=false;
+      if(v.dash){ v.dash.broken=false; v.dash.leak=false; } }
+    if(part==='battery'&&v.dash) v.dash.voltage=13.8;
+    toast(`🔧 ${VEHICLE_PARTS.find(x=>x.id===part).name}修好了（${ctx.quality}%）`);
+    beep(920,.18,'triangle',.09);
+    netSend({type:'action',text:`${S.name} 修好了${model.name}的${VEHICLE_PARTS.find(x=>x.id===part).name} 🔧`});
+    refreshHUD(); repairRender(); save(true);
+  });
+  const refuelBtn=$('refuelBtn');
+  if(refuelBtn) refuelBtn.onclick=()=>{
+    if(ctx.id==='roadside'){ toast('⛽ 路邊沒油可加，去加油站、碼頭或機棚'); return; }
+    S.fuel=100; v._fuelWarned=false;
+    toast('⛽ 油加滿了，免費'); beep(520,.2,'triangle',.08);
+    repairRender(); save(true);
+  };
+  const kitBtn=$('craftRepairKit');
+  if(kitBtn) kitBtn.onclick=()=>{
+    if(!canAfford({wood:2,iron:1,part:1})) return;
+    if(!canAddToBackpack('repairKit',1)){ toast(backpackFullHint()); return; }
+    payCost({wood:2,iron:1,part:1}); S.inv.repairKit++;
+    toast('🧰 維修包做好了，路上故障按 U 使用'); refreshHUD(); repairRender(); save(true);
+  };
+  const svc=$('fullService');
+  if(svc) svc.onclick=()=>{
+    if(!canAfford({part:3})) return;
+    payCost({part:3});
+    for(const id of ['oil','coolant','tires','brakes','battery']) h[id]=100;
+    if(v.dash){ v.dash.broken=false; v.dash.leak=false; }
+    h.trip=0; toast(`✨ ${model.name}全車保養完成，故障燈都熄了`);
+    beep(980,.22,'triangle',.09); refreshHUD(); repairRender(); save(true);
+  };
+}
+function openRepair(){ repairRender(); $('repairPanel').classList.remove('hidden'); }
+function toggleEngine(){
+  const v=S.vehicle; if(!v) return;
+  const h=healthForVehicle(v);
+  if(v.dash.engineOn){ v.dash.engineOn=false; toast('⏻ 引擎熄火'); engineSound(false); return; }
+  if(S.fuel<=0){ toast('⛽ 沒油，發不動。去加油站或請夥伴送油'); beep(180,.2); return; }
+  if(h.battery<12){ toast('🔋 電瓶沒電，發不動！按 U 用維修包或回車庫換電瓶',4200); beep(160,.3,'square',.07); return; }
+  if(h.engine<8){ toast('🔥 引擎壞太嚴重，發不動！先按 U 維修',4200); return; }
+  if(v.dash.broken){ toast('⚠️ 故障還沒修好，先按 U 用維修包或回車庫修',4200); return; }
+  v.dash.engineOn=true;
+  toast(h.battery<30?'🔋 勉強發動了…電瓶快不行，記得保養':'⏻ 引擎發動');
+  beep(140,.35,'sawtooth',.08);
+}
+
+// ---------- navigation ----------
+const NAV={dest:null,route:[],routeDist:0,remain:0,etaMin:0,instruction:'',arrow:'⬆️',
+  nextTurnDist:0,lastCalc:0,arrived:false};
+function navPois(){
+  const pois=[
+    {id:'home',icon:'🏠',name:'家／營火',x:campfirePos.x,z:campfirePos.z},
+    {id:'garage',icon:'🚙',name:'車庫停車區',x:PARKING_POS.x,z:PARKING_POS.z},
+    {id:'garden',icon:'🌱',name:'家園菜園',x:GARDEN_POS.x,z:GARDEN_POS.z},
+    {id:'dock',icon:'⛵',name:'海灣碼頭／遊艇',x:DOCK_POS.x,z:DOCK_POS.z},
+    {id:'hangar',icon:'🛩️',name:'機棚／跑道',x:HANGAR_POS.x,z:HANGAR_POS.z},
+    ...ZONES.filter(z=>z.id!=='home').map(z=>({id:'zone-'+z.id,icon:'📍',name:z.name.replace(/^\S+\s/,''),x:z.x,z:z.z})),
+    ...GAS_STATIONS.map((g,i)=>({id:'gas'+i,icon:'⛽',name:g.name,x:g.x,z:g.z})),
+    ...BENCHES.map((b,i)=>({id:'bench'+i,icon:'🔫',name:b.name,x:b.x,z:b.z})),
+  ];
+  // partner: real remote first, else AI partner
+  let partnerPos=null,partnerName='夥伴';
+  remotes.forEach(av=>{ if(!partnerPos){ partnerPos=av.position; partnerName=av.userData.remoteName||'夥伴'; } });
+  if(!partnerPos&&S.partnerAI&&partner.visible) partnerPos=partner.position;
+  if(partnerPos) pois.push({id:'partner',icon:'💗',name:partnerName,x:partnerPos.x,z:partnerPos.z,partner:true});
+  return pois;
+}
+// Road graph for route planning (ring + inter-zone roads + highway).
+const NAV_GRAPH=(()=> {
+  const nodes=[],index=new Map();
+  const nodeId=(x,z)=>{
+    const key=`${Math.round(x/4)},${Math.round(z/4)}`;
+    if(index.has(key)) return index.get(key);
+    const id=nodes.length; nodes.push({x,z,edges:[]}); index.set(key,id); return id;
+  };
+  const addLine=(pts,close=false)=>{
+    const ids=pts.map(([x,z])=>nodeId(x,z));
+    const pairs=ids.slice(0,-1).map((id,i)=>[id,ids[i+1]]);
+    if(close&&ids.length>2) pairs.push([ids[ids.length-1],ids[0]]);
+    for(const [a,b] of pairs){
+      if(a===b) continue;
+      const d=Math.hypot(nodes[a].x-nodes[b].x,nodes[a].z-nodes[b].z);
+      if(!nodes[a].edges.some(e=>e.to===b)) nodes[a].edges.push({to:b,d});
+      if(!nodes[b].edges.some(e=>e.to===a)) nodes[b].edges.push({to:a,d});
+    }
+  };
+  const ring=[]; for(let i=0;i<48;i++){ const a=i/48*Math.PI*2; ring.push([Math.cos(a)*62,Math.sin(a)*52]); }
+  addLine(ring,true);
+  ROAD_LINES.forEach(line=>{
+    const dense=[];
+    for(let i=0;i<line.length-1;i++){
+      const [ax,az]=line[i],[bx,bz]=line[i+1];
+      const steps=Math.max(1,Math.ceil(Math.hypot(bx-ax,bz-az)/22));
+      for(let sIdx=0;sIdx<steps;sIdx++) dense.push([ax+(bx-ax)*sIdx/steps,az+(bz-az)*sIdx/steps]);
+    }
+    dense.push(line[line.length-1]); addLine(dense);
+  });
+  addLine(HIGHWAY.filter((_,i)=>i%4===0),true);
+  for(const line of [[[62,0],[130,-6],[206,-4]],[[-62,0],[-132,10],[-206,6]],
+                     [[0,-52],[-8,-126],[-4,-192]],[[6,52],[14,128],[8,192]]]) addLine(line);
+  // junctions: connect nearby nodes so lines actually join up
+  for(let i=0;i<nodes.length;i++) for(let j=i+1;j<nodes.length;j++){
+    const d=Math.hypot(nodes[i].x-nodes[j].x,nodes[i].z-nodes[j].z);
+    if(d<20&&!nodes[i].edges.some(e=>e.to===j)){
+      nodes[i].edges.push({to:j,d}); nodes[j].edges.push({to:i,d});
+    }
+  }
+  return nodes;
+})();
+function nearestNavNode(x,z){
+  let best=0,bd=1e18;
+  NAV_GRAPH.forEach((n,i)=>{ const d=(n.x-x)**2+(n.z-z)**2; if(d<bd){bd=d;best=i;} });
+  return best;
+}
+function planRoute(fromX,fromZ,dest){
+  // Boats/planes navigate straight-line (sea / air); land vehicles use roads.
+  if(S.vehicle&&(S.vehicle.kind==='boat'||S.vehicle.kind==='plane')){
+    const pts=[{x:fromX,z:fromZ}];
+    const d=Math.hypot(dest.x-fromX,dest.z-fromZ);
+    const steps=Math.max(1,Math.floor(d/60));
+    for(let i=1;i<steps;i++) pts.push({x:fromX+(dest.x-fromX)*i/steps,z:fromZ+(dest.z-fromZ)*i/steps});
+    pts.push({x:dest.x,z:dest.z});
+    return pts;
+  }
+  const start=nearestNavNode(fromX,fromZ), goal=nearestNavNode(dest.x,dest.z);
+  const dist=new Array(NAV_GRAPH.length).fill(Infinity);
+  const prev=new Array(NAV_GRAPH.length).fill(-1);
+  const done=new Array(NAV_GRAPH.length).fill(false);
+  dist[start]=Math.hypot(NAV_GRAPH[start].x-fromX,NAV_GRAPH[start].z-fromZ);
+  for(let iter=0;iter<NAV_GRAPH.length;iter++){
+    let u=-1,best=Infinity;
+    for(let i=0;i<dist.length;i++) if(!done[i]&&dist[i]<best){best=dist[i];u=i;}
+    if(u<0||u===goal) break;
+    done[u]=true;
+    for(const e of NAV_GRAPH[u].edges)
+      if(dist[u]+e.d<dist[e.to]){ dist[e.to]=dist[u]+e.d; prev[e.to]=u; }
+  }
+  if(!isFinite(dist[goal])) return [{x:fromX,z:fromZ},{x:dest.x,z:dest.z}];
+  const ids=[]; let cur=goal;
+  while(cur!==-1){ ids.unshift(cur); if(cur===start) break; cur=prev[cur]; }
+  const pts=[{x:fromX,z:fromZ},...ids.map(id=>({x:NAV_GRAPH[id].x,z:NAV_GRAPH[id].z})),
+    {x:dest.x,z:dest.z}];
+  // simplify near-duplicates
+  return pts.filter((pt,i)=>i===0||Math.hypot(pt.x-pts[i-1].x,pt.z-pts[i-1].z)>4);
+}
+function routeLength(pts){
+  let d=0; for(let i=1;i<pts.length;i++) d+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z);
+  return d;
+}
+function setDestination(dest,announce=true){
+  NAV.dest=dest; NAV.arrived=false;
+  NAV.route=planRoute(player.position.x,player.position.z,dest);
+  NAV.routeDist=routeLength(NAV.route); NAV.remain=NAV.routeDist;
+  NAV.lastCalc=performance.now();
+  updateNav(true);
+  renderNavPois();
+  if(announce) toast(`🧭 導航到 ${dest.icon||'📍'} ${dest.name}，約 ${Math.round(NAV.routeDist)} 公尺`,4200);
+  beep(880,.14,'triangle',.07);
+}
+function cancelNavigation(){
+  NAV.dest=null; NAV.route=[]; NAV.instruction='';
+  $('navHud').classList.add('hidden'); renderNavPois();
+}
+function headingDeg(rotY){ return ((Math.atan2(Math.sin(rotY),Math.cos(rotY))*180/Math.PI)+360)%360; }
+function compassName(deg){
+  return ['北','東北','東','東南','南','西南','西','西北'][Math.round(deg/45)%8];
+}
+function updateNav(force=false){
+  if(!NAV.dest){ $('navHud').classList.add('hidden'); return; }
+  const now=performance.now();
+  const dest=NAV.dest;
+  if(dest.partner){ const p=navPois().find(x=>x.id==='partner');
+    if(p){ dest.x=p.x; dest.z=p.z; } }
+  const directDist=Math.hypot(dest.x-player.position.x,dest.z-player.position.z);
+  // reroute when off-route / partner moved / periodically while moving
+  let offRoute=Infinity;
+  for(const pt of NAV.route) offRoute=Math.min(offRoute,
+    Math.hypot(pt.x-player.position.x,pt.z-player.position.z));
+  if(force||offRoute>42||(dest.partner&&now-NAV.lastCalc>6000)){
+    NAV.route=planRoute(player.position.x,player.position.z,dest);
+    NAV.routeDist=routeLength(NAV.route); NAV.lastCalc=now;
+  }
+  // progress: nearest route point, remaining = from there to end
+  let nearestI=0,nearestD=Infinity;
+  NAV.route.forEach((pt,i)=>{ const d=Math.hypot(pt.x-player.position.x,pt.z-player.position.z);
+    if(d<nearestD){nearestD=d;nearestI=i;} });
+  let remain=nearestD;
+  for(let i=nearestI+1;i<NAV.route.length;i++)
+    remain+=Math.hypot(NAV.route[i].x-NAV.route[i-1].x,NAV.route[i].z-NAV.route[i-1].z);
+  NAV.remain=Math.min(remain,Math.max(directDist,remain*.98));
+  const speedMs=S.vehicle?Math.max(6,Math.abs(S.vehicle.speed)):5;
+  NAV.etaMin=NAV.remain/speedMs/60;
+  if(directDist<13&&!NAV.arrived){
+    NAV.arrived=true; NAV.instruction='🎉 已到達目的地'; NAV.arrow='🏁';
+    toast(`🏁 已到達 ${dest.icon||''} ${dest.name}`,4200); beep(1040,.25,'triangle',.09);
+  } else if(!NAV.arrived){
+    // next meaningful turn along the route
+    const heading=S.vehicle?S.vehicle.group.rotation.y:player.rotation.y;
+    let instruction='⬆️ 沿路線直行',arrow='⬆️',turnDist=NAV.remain;
+    for(let i=Math.max(1,nearestI);i<NAV.route.length-1;i++){
+      const a=NAV.route[i-1],b=NAV.route[i],c=NAV.route[i+1];
+      const ang1=Math.atan2(b.x-a.x,b.z-a.z),ang2=Math.atan2(c.x-b.x,c.z-b.z);
+      let diff=ang2-ang1;
+      while(diff>Math.PI)diff-=Math.PI*2; while(diff<-Math.PI)diff+=Math.PI*2;
+      const dToTurn=Math.hypot(b.x-player.position.x,b.z-player.position.z);
+      if(Math.abs(diff)>.55&&dToTurn>10){
+        turnDist=dToTurn;
+        if(diff>.55){ instruction='↪️ 前方右轉'; arrow='↪️'; }
+        else { instruction='↩️ 前方左轉'; arrow='↩️'; }
+        break;
+      }
+    }
+    if(turnDist===NAV.remain){
+      // no turn ahead: point relative to destination bearing
+      const bearing=Math.atan2(dest.x-player.position.x,dest.z-player.position.z);
+      let rel=bearing-heading;
+      while(rel>Math.PI)rel-=Math.PI*2; while(rel<-Math.PI)rel+=Math.PI*2;
+      if(rel>.6){ instruction='↪️ 向右前方前進'; arrow='↪️'; }
+      else if(rel<-.6){ instruction='↩️ 向左前方前進'; arrow='↩️'; }
+      else if(Math.abs(rel)>2.6){ instruction='🔄 掉頭往回走'; arrow='🔄'; }
+    }
+    NAV.instruction=instruction; NAV.arrow=arrow; NAV.nextTurnDist=turnDist;
+  }
+  $('navHud').classList.remove('hidden');
+  $('navArrow').textContent=NAV.arrow;
+  $('navInstruction').textContent=NAV.instruction
+    +(NAV.arrived?'':`・${Math.round(NAV.nextTurnDist)}m`);
+  $('navSub').textContent=`${dest.icon||'📍'} ${dest.name}・剩 ${Math.round(NAV.remain)}m`
+    +`・約 ${NAV.etaMin<1?'不到 1':Math.ceil(NAV.etaMin)} 分鐘`;
+  const st=$('navMapStatus');
+  if(st) st.textContent=`🧭 導航中：${dest.name}，剩 ${Math.round(NAV.remain)}m，${NAV.instruction}`;
+}
+function renderNavPois(){
+  const el=$('navPoiList'); if(!el) return;
+  el.innerHTML=navPois().map(p=>
+    `<button data-nav-poi="${p.id}" class="${NAV.dest?.id===p.id?'sel':''}">${p.icon} ${p.name}</button>`).join('')
+    +(NAV.dest?'<button class="cancel" data-nav-cancel="1">✕ 取消導航</button>':'');
+  el.querySelectorAll('[data-nav-poi]').forEach(b=>b.onclick=()=>{
+    const poi=navPois().find(x=>x.id===b.dataset.navPoi);
+    if(poi) setDestination({...poi});
+  });
+  el.querySelectorAll('[data-nav-cancel]').forEach(b=>b.onclick=()=>cancelNavigation());
+}
+function drawRouteOnMap(x,C,scale,big){
+  if(!NAV.dest||NAV.route.length<2) return;
+  const px=v=>C+v*scale, py=v=>C+v*scale;
+  x.lineJoin='round'; x.lineCap='round';
+  x.strokeStyle='rgba(255,255,255,.95)'; x.lineWidth=big?9:5;
+  x.beginPath();
+  NAV.route.forEach((pt,i)=>i?x.lineTo(px(pt.x),py(pt.z)):x.moveTo(px(pt.x),py(pt.z)));
+  x.stroke();
+  x.strokeStyle='#12b5e5'; x.lineWidth=big?5.5:3.2;
+  x.beginPath();
+  NAV.route.forEach((pt,i)=>i?x.lineTo(px(pt.x),py(pt.z)):x.moveTo(px(pt.x),py(pt.z)));
+  x.stroke();
+  // destination pin
+  const dx=px(NAV.dest.x),dy=py(NAV.dest.z);
+  x.fillStyle='#ff3b6b'; x.strokeStyle='#fff'; x.lineWidth=2;
+  x.beginPath(); x.arc(dx,dy,big?11:7,0,6.29); x.fill(); x.stroke();
+  x.fillStyle='#fff'; x.font=`bold ${big?15:10}px sans-serif`; x.textAlign='center';
+  x.fillText('★',dx,dy+(big?5:3.5));
+  if(big){ x.font='bold 16px "Noto Sans TC",sans-serif';
+    x.shadowColor='rgba(0,0,0,.9)'; x.shadowBlur=5; x.fillStyle='#fff';
+    x.fillText(NAV.dest.name,dx,dy-18); x.shadowBlur=0; }
+}
+// Big clear in-car nav screen (also mirrored to the 3D cockpit texture).
+function drawNavScreen(canvas){
+  if(!canvas) return;
+  const x=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
+  x.fillStyle='#14301e'; x.fillRect(0,0,W,H);
+  const C=W/2, cy=H/2+14, scale=(Math.min(W,H)/2-18)/WORLD_R;
+  const px=v=>C+v*scale, py=v=>cy+v*scale;
+  for(const z of ZONES){ x.fillStyle=z.color; x.beginPath();
+    x.arc(px(z.x),py(z.z),z.r*scale,0,6.29); x.fill(); }
+  x.strokeStyle='rgba(70,76,86,.95)'; x.lineWidth=4; x.lineCap='round';
+  for(const line of ROAD_LINES){ x.beginPath();
+    line.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz))); x.stroke(); }
+  x.strokeStyle='rgba(45,49,58,.98)'; x.lineWidth=6; x.beginPath();
+  HIGHWAY.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz)));
+  x.closePath(); x.stroke();
+  for(const L of [LAKE,POND,SEA]){ x.fillStyle='#2f7fb8'; x.beginPath();
+    x.arc(px(L.x),py(L.z),L.r*scale,0,6.29); x.fill(); }
+  if(NAV.dest&&NAV.route.length>1){
+    x.strokeStyle='#fff'; x.lineWidth=9; x.lineJoin='round'; x.beginPath();
+    NAV.route.forEach((pt,i)=>i?x.lineTo(px(pt.x),py(pt.z)):x.moveTo(px(pt.x),py(pt.z))); x.stroke();
+    x.strokeStyle='#12b5e5'; x.lineWidth=5.5; x.beginPath();
+    NAV.route.forEach((pt,i)=>i?x.lineTo(px(pt.x),py(pt.z)):x.moveTo(px(pt.x),py(pt.z))); x.stroke();
+    x.fillStyle='#ff3b6b'; x.beginPath(); x.arc(px(NAV.dest.x),py(NAV.dest.z),11,0,6.29); x.fill();
+    x.fillStyle='#fff'; x.font='bold 15px sans-serif'; x.textAlign='center';
+    x.fillText('★',px(NAV.dest.x),py(NAV.dest.z)+5);
+  }
+  // player arrow
+  x.save(); x.translate(px(player.position.x),py(player.position.z));
+  const rot=S.vehicle?S.vehicle.group.rotation.y:player.rotation.y;
+  x.rotate(Math.atan2(Math.sin(rot),Math.cos(rot))+Math.PI);
+  x.fillStyle='#ffd98a'; x.strokeStyle='#7a4d00'; x.lineWidth=2;
+  x.beginPath(); x.moveTo(0,-15); x.lineTo(10,11); x.lineTo(-10,11); x.closePath();
+  x.fill(); x.stroke(); x.restore();
+  x.fillStyle='rgba(4,20,36,.92)'; x.fillRect(0,0,W,58);
+  x.fillStyle='#fff'; x.textAlign='left';
+  x.font='bold 27px "Noto Sans TC",sans-serif';
+  x.fillText(NAV.dest?`${NAV.arrow} ${NAV.instruction.replace(/^\S+\s/,'')} ${NAV.arrived?'':Math.round(NAV.nextTurnDist)+'m'}`
+    :'🧭 按 M 選目的地導航',16,38);
+  if(NAV.dest){ x.font='bold 19px "Noto Sans TC",sans-serif'; x.fillStyle='#bfeaff';
+    x.fillText(`${NAV.dest.name}・剩 ${Math.round(NAV.remain)}m・約 ${Math.ceil(NAV.etaMin)} 分鐘`,16,H-14); }
+}
+
+// ---------- 擬真儀表板（汽車 / 遊艇 / 飛機） ----------
+function gaugeDial(x,cx,cy,r,value,max,label,unit,redFrom=null,ticks=6){
+  x.save();
+  x.fillStyle='#10151d'; x.strokeStyle='#4a5568'; x.lineWidth=3;
+  x.beginPath(); x.arc(cx,cy,r,0,6.29); x.fill(); x.stroke();
+  const a0=Math.PI*.78,a1=Math.PI*2.22;
+  if(redFrom!==null){
+    x.strokeStyle='#ff3b30'; x.lineWidth=7; x.beginPath();
+    x.arc(cx,cy,r-8,a0+(a1-a0)*redFrom/max,a1); x.stroke();
+  }
+  x.fillStyle='#dbeafe'; x.font=`bold ${Math.max(13,r*.17)}px sans-serif`; x.textAlign='center';
+  for(let i=0;i<=ticks;i++){
+    const v=max*i/ticks,a=a0+(a1-a0)*i/ticks;
+    const tx=cx+Math.cos(a)*(r-24),ty=cy+Math.sin(a)*(r-24);
+    x.fillText(String(Math.round(v)),tx,ty+5);
+    x.strokeStyle='#9fb4c4'; x.lineWidth=2; x.beginPath();
+    x.moveTo(cx+Math.cos(a)*(r-10),cy+Math.sin(a)*(r-10));
+    x.lineTo(cx+Math.cos(a)*(r-16),cy+Math.sin(a)*(r-16)); x.stroke();
+  }
+  const a=a0+(a1-a0)*clamp(value/max,0,1);
+  x.strokeStyle='#ffd166'; x.lineWidth=5; x.lineCap='round'; x.beginPath();
+  x.moveTo(cx-Math.cos(a)*r*.18,cy-Math.sin(a)*r*.18);
+  x.lineTo(cx+Math.cos(a)*(r-18),cy+Math.sin(a)*(r-18)); x.stroke();
+  x.fillStyle='#ffd166'; x.beginPath(); x.arc(cx,cy,8,0,6.29); x.fill();
+  x.fillStyle='#fff'; x.font=`bold ${Math.max(15,r*.2)}px "Noto Sans TC",sans-serif`;
+  x.fillText(label,cx,cy+r*.48);
+  x.fillStyle='#9fd8ff'; x.font=`bold ${Math.max(13,r*.16)}px sans-serif`;
+  x.fillText(unit,cx,cy+r*.72);
+  x.restore();
+}
+function smallGauge(x,cx,cy,r,value,min,max,label,fmt){
+  x.save();
+  x.fillStyle='#10151d'; x.strokeStyle='#4a5568'; x.lineWidth=2.5;
+  x.beginPath(); x.arc(cx,cy,r,0,6.29); x.fill(); x.stroke();
+  const a0=Math.PI*.8,a1=Math.PI*2.2;
+  const a=a0+(a1-a0)*clamp((value-min)/(max-min),0,1);
+  x.strokeStyle='#5ff2c0'; x.lineWidth=4; x.lineCap='round'; x.beginPath();
+  x.moveTo(cx,cy); x.lineTo(cx+Math.cos(a)*(r-12),cy+Math.sin(a)*(r-12)); x.stroke();
+  x.fillStyle='#fff'; x.font=`bold ${Math.max(13,r*.3)}px "Noto Sans TC",sans-serif`; x.textAlign='center';
+  x.fillText(label,cx,cy+r*.55);
+  x.fillStyle='#ffd98a'; x.font=`bold ${Math.max(13,r*.3)}px sans-serif`;
+  x.fillText(fmt(value),cx,cy+r*.88);
+  x.restore();
+}
+function drawCluster(v){
+  const canvas=$('clusterCanvas'); if(!canvas||!v) return;
+  const x=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
+  const night=sun.intensity<.45;
+  const grad=x.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,night?'#1a2436':'#263142'); grad.addColorStop(1,'#0a0f16');
+  x.fillStyle=grad; x.fillRect(0,0,W,H);
+  const h=healthForVehicle(v), d=v.dash;
+  const heading=headingDeg(v.group.rotation.y);
+  x.textAlign='center';
+  if(v.kind==='plane'){
+    const kt=Math.abs(v.speed)*1.944;
+    gaugeDial(x,118,150,104,kt,160,'空速','節 kt',135,8);
+    // attitude indicator
+    x.save(); x.beginPath(); x.arc(320,150,104,0,6.29); x.clip();
+    x.translate(320,150); x.rotate(-(v.roll||0));
+    const pitchPx=clamp((v.pitch||0)*160,-70,70);
+    x.fillStyle='#3d8fc4'; x.fillRect(-130,-130+pitchPx,260,130);
+    x.fillStyle='#8a5f33'; x.fillRect(-130,pitchPx,260,130);
+    x.strokeStyle='#fff'; x.lineWidth=3; x.beginPath();
+    x.moveTo(-130,pitchPx); x.lineTo(130,pitchPx); x.stroke();
+    x.restore();
+    x.strokeStyle='#4a5568'; x.lineWidth=3; x.beginPath(); x.arc(320,150,104,0,6.29); x.stroke();
+    x.strokeStyle='#ffd166'; x.lineWidth=6; x.lineCap='round'; x.beginPath();
+    x.moveTo(258,150); x.lineTo(300,150); x.lineTo(320,162); x.lineTo(340,150); x.lineTo(382,150); x.stroke();
+    x.fillStyle='#fff'; x.font='bold 19px "Noto Sans TC",sans-serif';
+    x.fillText('姿態儀',320,238);
+    gaugeDial(x,522,150,104,(v.alt||0)*3.281,1000,'高度','英尺 ft',null,5);
+    smallGauge(x,118,292,38,(v.vy||0)*196.85,-1000,1000,'升降',val=>Math.round(val)+'');
+    smallGauge(x,238,292,38,heading,0,360,'航向',()=>compassName(heading)+' '+Math.round(heading)+'°');
+    smallGauge(x,358,292,38,d.rpm/1000,0,3,'轉速',()=>Math.round(d.rpm)+'');
+    smallGauge(x,478,292,38,S.fuel,0,100,'油量',val=>Math.round(val)+'%');
+    x.fillStyle='#bfeaff'; x.font='bold 17px "Noto Sans TC",sans-serif';
+    x.fillText(`襟翼 ${v.flaps||0}°・起落架 ${v.gearDown?'已放下':'已收起'}・${d.engineOn?'引擎運轉':'引擎熄火'}`,320,24);
+  } else if(v.kind==='boat'){
+    const knots=Math.abs(v.speed)*1.944;
+    gaugeDial(x,150,155,118,knots,40,'船速','節 kt',32,8);
+    gaugeDial(x,490,155,118,d.rpm/1000,5,'引擎轉速','x1000 rpm',4.2,5);
+    // compass tape
+    x.fillStyle='#10151d'; x.fillRect(238,42,164,64);
+    x.strokeStyle='#4a5568'; x.strokeRect(238,42,164,64);
+    x.fillStyle='#fff'; x.font='bold 30px sans-serif';
+    x.fillText(compassName(heading),320,72);
+    x.fillStyle='#9fd8ff'; x.font='bold 19px sans-serif';
+    x.fillText(Math.round(heading)+'°',320,98);
+    smallGauge(x,150,292,38,S.fuel,0,100,'油量',val=>Math.round(val)+'%');
+    smallGauge(x,270,292,38,d.temp,40,130,'水溫',val=>Math.round(val)+'°C');
+    smallGauge(x,390,292,38,v.depth??9,0,15,'水深',val=>val.toFixed(1)+'m');
+    smallGauge(x,510,292,38,d.voltage,9,16,'電瓶',val=>val.toFixed(1)+'V');
+  } else {
+    const kmh=Math.abs(v.speed)*3.6;
+    const maxKmh=v.kind==='truck'?140:200;
+    gaugeDial(x,150,155,118,d.dispSpeed,maxKmh,'時速','km/h',maxKmh*.82,10);
+    gaugeDial(x,490,155,118,d.dispRpm/1000,v.kind==='moto'?10:8,'轉速','x1000 rpm',
+      v.kind==='moto'?8.5:6.5,v.kind==='moto'?10:8);
+    smallGauge(x,150,292,38,S.fuel,0,100,'油量',val=>Math.round(val)+'%');
+    smallGauge(x,270,292,38,d.temp,40,130,'水溫',val=>Math.round(val)+'°C');
+    smallGauge(x,390,292,38,d.voltage,9,16,'電瓶',val=>val.toFixed(1)+'V');
+    // gear + odometer digital
+    x.fillStyle='#10151d'; x.fillRect(452,254,116,76);
+    x.strokeStyle='#4a5568'; x.strokeRect(452,254,116,76);
+    x.fillStyle='#ffd166'; x.font='bold 40px sans-serif';
+    x.fillText(v.speed<-.3?'R':d.engineOn?(Math.abs(v.speed)>.3?'D':'N'):'P',510,300);
+    x.fillStyle='#bfeaff'; x.font='bold 15px sans-serif';
+    x.fillText(h.odometer.toFixed(1)+' km',510,322);
+  }
+  // warning lights row (DOM, big readable text)
+  const warns=warningLightsFor(v);
+  const wl=$('warningLights');
+  const sig=warns.map(w=>w.label+w.level).join('|')+(d.engineOn?'on':'off');
+  if(wl.dataset.sig!==sig){
+    wl.dataset.sig=sig;
+    wl.innerHTML=warns.length
+      ? warns.map(w=>`<span class="warnLight ${w.level}">${w.icon} ${w.label}</span>`).join('')
+      : '<span class="warnLight ok">✅ 車況良好</span>';
+  }
+  $('btnEngine').classList.toggle('on',!!d.engineOn);
+  $('btnEngine').textContent=d.engineOn?'⏻ 熄火':'⏻ 發動';
+  $('btnSeatbelt').classList.toggle('on',!!S.seatbelt);
+  $('btnSeatbelt').textContent=S.seatbelt?'💺 安全帶已繫':'💺 繫安全帶';
+  $('btnHazard').classList.toggle('on',!!S.hazard);
+}
+
+// ---------- 身體模擬：吃喝拉撒 / 洗澡 / 健身 / 睡覺 ----------
+const BODY_NEEDS=[
+  {id:'hp',icon:'❤️',name:'血條'},
+  {id:'hunger',icon:'🍗',name:'飽食'},
+  {id:'thirst',icon:'💧',name:'口渴'},
+  {id:'toiletNeed',icon:'🚽',name:'廁所'},
+  {id:'hygiene',icon:'🛁',name:'清潔'},
+  {id:'energy',icon:'😴',name:'精力'},
+];
+function bodyMood(){
+  const hasInjury=S.injuries&&Object.values(S.injuries).some(v=>v>0);
+  const inj=hasInjury&&typeof injuryList==='function'?injuryList():[];
+  if(inj.length) return {icon:inj[0].icon,
+    text:inj.map(i=>i.name).join('、')+'，快治療（按 O）'};
+  const worst=Math.min(S.hp,S.hunger,S.thirst,S.toiletNeed,S.hygiene,S.energy);
+  if(S.hp<30) return {icon:'🤕',text:'身體很不舒服，快吃東西休息'};
+  if(S.thirst<25) return {icon:'🥵',text:'很渴，快喝水'};
+  if(S.toiletNeed<25) return {icon:'😖',text:'憋不住了，快去廁所'};
+  if(S.hunger<25) return {icon:'😫',text:'肚子很餓，快吃東西'};
+  if(S.energy<25) return {icon:'🥱',text:'很累，想睡覺'};
+  if(S.hygiene<30) return {icon:'🤢',text:'身上髒髒的，想洗澡'};
+  if(worst<55) return {icon:'😐',text:'有點累，照顧一下身體'};
+  return {icon:'😊',text:'身體狀況良好'};
+}
+const bodyIcon=()=>bodyMood().icon;
+function staminaMax(){
+  const needPenalty=(S.thirst<30?18:0)+(S.hunger<30?14:0)
+    +(S.energy<30?22:0)+(S.toiletNeed<25?12:0)+(S.hygiene<25?8:0);
+  return clamp(70+S.fitness*.7-needPenalty,25,140);
+}
+function drinkWater(){
+  if(S.inv.waterBottle<=0){
+    // drink straight from lake/sea shore or sink when nearby
+    const nearWater=waterAt(player.position.x,player.position.z)
+      ||Math.hypot(player.position.x-LAKE.x,player.position.z-LAKE.z)<LAKE.r+5
+      ||BODY_FACILITIES.some(f=>f.kind==='sink'
+        &&Math.hypot(player.position.x-f.x,player.position.z-f.z)<3.4);
+    if(!nearWater){ toast('💧 沒水瓶了，去湖邊或洗手台裝水（按 O 看身體）'); return false; }
+    S.thirst=clamp(S.thirst+55,0,100);
+    toast('💧 直接喝水，解渴了'); beep(620,.14,'sine',.07);
+    refreshHUD(); save(); return true;
+  }
+  S.inv.waterBottle--;
+  S.thirst=clamp(S.thirst+62,0,100);
+  S.toiletNeed=clamp(S.toiletNeed-7,0,100);
+  toast(`💧 喝了一瓶水，不渴了（剩 ${S.inv.waterBottle} 瓶）`);
+  beep(620,.14,'sine',.07); refreshHUD(); save(); return true;
+}
+function fillWaterBottles(){
+  const added=addToBackpack('waterBottle',3);
+  if(added>0){ toast(`💧 水瓶裝滿 +${added}（共 ${S.inv.waterBottle} 瓶）`);
+    beep(700,.14,'sine',.07); refreshHUD(); save(); }
+  else toast(backpackFullHint());
+  return added;
+}
+function useToilet(){
+  S.toiletNeed=100; S.hygiene=clamp(S.hygiene-6,0,100);
+  toast('🚽 上完廁所，舒服多了。記得去洗手台洗手');
+  beep(480,.18,'sine',.06); refreshHUD(); save(true);
+}
+function takeShower(){
+  S.hygiene=100; S.energy=clamp(S.energy+10,0,100);
+  S.hp=clamp(S.hp+4,0,100);
+  toast('🚿 洗完澡，乾乾淨淨、神清氣爽');
+  beep(760,.2,'sine',.07); refreshHUD(); save(true);
+}
+function washHands(){
+  S.hygiene=clamp(S.hygiene+22,0,100);
+  toast('🚰 洗好手了'); beep(680,.12,'sine',.06); refreshHUD(); save();
+}
+function sleepNow(){
+  const hours=S.energy<35?6:3;
+  S.energy=100; S.hp=clamp(S.hp+26,0,100);
+  S.hunger=clamp(S.hunger-16,0,100); S.thirst=clamp(S.thirst-18,0,100);
+  S.toiletNeed=clamp(S.toiletNeed-22,0,100); S.hygiene=clamp(S.hygiene-6,0,100);
+  S.time+=hours;
+  if(S.time>=24){ S.time-=24; S.day++; }
+  toast(`😴 睡了 ${hours} 小時，精力全滿（第 ${S.day} 天 ${Math.floor(S.time)} 點）`);
+  beep(520,.25,'sine',.07); refreshHUD(); save(true);
+}
+let workoutCooldownUntil=0;
+function workout(kind='treadmill'){
+  if(performance.now()<workoutCooldownUntil){
+    toast('🏋️ 剛運動完，休息一下再練'); return;
+  }
+  if(S.energy<18){ toast('🥱 太累了，先睡覺再健身'); return; }
+  if(S.thirst<18){ toast('🥵 太渴了，先喝水再健身'); return; }
+  workoutCooldownUntil=performance.now()+45000;
+  const gain=kind==='benchPress'?2.2:kind==='dumbbells'?1.8:2.6;
+  const before=S.fitness;
+  S.fitness=clamp(S.fitness+gain,0,100);
+  S.energy=clamp(S.energy-14,0,100);
+  S.thirst=clamp(S.thirst-12,0,100);
+  S.hunger=clamp(S.hunger-9,0,100);
+  S.hygiene=clamp(S.hygiene-13,0,100);
+  S.stamina=clamp(S.stamina-30,0,staminaMax());
+  const tierBefore=Math.floor(before/25),tierAfter=Math.floor(S.fitness/25);
+  toast(`🏋️ 健身完成！健身等級 ${Math.round(S.fitness)}/100`
+    +(tierAfter>tierBefore?'，體力、跑速和背包空間都變好了！':'，記得喝水洗澡'),4600);
+  beep(880,.2,'triangle',.09);
+  netSend({type:'action',text:`${S.name} 健身了，健身等級 ${Math.round(S.fitness)} 🏋️`});
+  refreshHUD(); save(true);
+}
+function nearestBodyFacility(){
+  let best=null,bd=3.6;
+  for(const f of BODY_FACILITIES){
+    const d=Math.hypot(player.position.x-f.x,player.position.z-f.z);
+    if(d<bd){ bd=d; best=f; }
+  }
+  if(best) return best;
+  for(const p of placed){
+    if(!['toilet','shower','sink','treadmill','benchPress','dumbbells'].includes(p.type)) continue;
+    const d=dist2D(player.position,p.group.position);
+    if(d<bd){ bd=d; best={kind:p.type,icon:BUILD_DEFS[p.type].icon,
+      name:BUILD_DEFS[p.type].name,x:p.group.position.x,z:p.group.position.z}; }
+  }
+  return best;
+}
+function bodyRender(){
+  const mood=bodyMood();
+  $('bodyList').innerHTML=
+    `<div class="craftRow"><div>${mood.icon} <b>${mood.text}</b>
+      <small>健身等級 ${Math.round(S.fitness)}/100・體力上限 ${Math.round(staminaMax())}
+      ・背包負重加成 +${Math.floor(S.fitness/25)*5} 格・水瓶 ${S.inv.waterBottle} 瓶</small></div></div>`
+    +BODY_NEEDS.map(n=>{
+      const val=Math.round(S[n.id]);
+      return `<div class="craftRow"><div>${n.icon} <b>${n.name} ${val}%</b>
+        <div class="healthBar"><div style="width:${val}%"></div></div></div></div>`;
+    }).join('')
+    +injuryList().map(i=>`<div class="craftRow"><div>${i.icon} <b>${i.name}（${i.level} 級）</b>
+      <small>用${i.treat}治療，目前有 ${S.inv[INJURY_DEFS[i.id].item]} 個；工作台按 C 便宜製作</small></div>
+      <button class="craftBtn" data-treat="${i.id}">治療</button></div>`).join('')
+    +(S.dropBag?`<div class="craftRow"><div>🎒 <b>掉落包在地圖上</b>
+      <small>剩 ${Math.max(0,Math.round((S.dropBag.expiresAt-Date.now())/60000))} 分鐘消失，回去按 E 撿回</small></div>
+      <button class="craftBtn" data-body="dropbag">導航過去</button></div>`:'')
+    +`<div class="craftRow"><div>🍽️ <b>吃東西</b><small>吃背包裡最好的食物（Q）</small></div>
+      <button class="craftBtn" data-body="eat">吃</button></div>
+     <div class="craftRow"><div>💧 <b>喝水</b><small>喝一瓶水解渴；湖邊／洗手台可裝水</small></div>
+      <div><button class="craftBtn" data-body="drink">喝水</button>
+      <button class="craftBtn" data-body="fill">裝水</button></div></div>
+     <div class="craftRow"><div>🚽 <b>上廁所</b><small>去家裡浴室或自己蓋的馬桶旁按 E</small></div>
+      <button class="craftBtn" data-body="toilet">找廁所導航</button></div>
+     <div class="craftRow"><div>🚿 <b>洗澡</b><small>去家裡淋浴間或自己蓋的淋浴間旁按 E</small></div>
+      <button class="craftBtn" data-body="shower">找浴室導航</button></div>
+     <div class="craftRow"><div>🏋️ <b>健身</b><small>家園健身角／小鎮健身房：跑步機、臥推、啞鈴</small></div>
+      <button class="craftBtn" data-body="gym">找健身房導航</button></div>
+     <div class="craftRow"><div>😴 <b>睡覺</b><small>補滿精力、回血，時間往前走幾小時</small></div>
+      <button class="craftBtn" data-body="sleep">睡覺</button></div>`;
+  document.querySelectorAll('[data-treat]').forEach(b=>b.onclick=()=>{
+    treatInjury(b.dataset.treat); bodyRender(); });
+  document.querySelectorAll('[data-body]').forEach(b=>b.onclick=()=>{
+    const act=b.dataset.body;
+    if(act==='eat') eat();
+    else if(act==='drink') drinkWater();
+    else if(act==='fill') fillWaterBottles();
+    else if(act==='sleep') sleepNow();
+    else if(act==='toilet') setDestination({id:'bathroom',icon:'🚽',name:'家裡浴室',x:-10.5,z:-7.5});
+    else if(act==='shower') setDestination({id:'bathroom',icon:'🚿',name:'家裡浴室',x:-12.6,z:-7.5});
+    else if(act==='dropbag'&&S.dropBag) setDestination({id:'dropbag',icon:'🎒',name:'掉落包',x:S.dropBag.x,z:S.dropBag.z});
+    else if(act==='gym') setDestination({id:'gym',icon:'🏋️',name:'家園健身角',x:12.8,z:14.6});
+    bodyRender();
+  });
+}
+function openBody(){ bodyRender(); $('bodyPanel').classList.remove('hidden'); }
+
+// ---------- 受傷 / 死亡掉落 / 拋錨 ----------
+const INJURY_DEFS={
+  bleeding:{icon:'🩸',name:'流血',item:'bandage',treat:'繃帶'},
+  fracture:{icon:'🦴',name:'骨折',item:'splint',treat:'夾板'},
+  burn:{icon:'🔥',name:'燒傷',item:'medicine',treat:'藥膏藥丸'},
+};
+function injuryList(){
+  return Object.entries(S.injuries||{}).filter(([,v])=>v>0)
+    .map(([k,v])=>({...INJURY_DEFS[k],id:k,level:v}));
+}
+function injure(kind,amount=1,reason=''){
+  if(!INJURY_DEFS[kind]) return;
+  const before=S.injuries[kind]||0;
+  S.injuries[kind]=clamp(before+amount,0,3);
+  if(S.injuries[kind]>before){
+    const d=INJURY_DEFS[kind];
+    toast(`${d.icon} 你${d.name}了${reason?`（${reason}）`:''}！用${d.treat}治療（工作台可做，按 O 看身體）`,5200);
+    beep(220,.3,'square',.09);
+    netSend({type:'action',text:`${S.name} ${d.name}了 ${d.icon}，需要${d.treat}`});
+    refreshHUD(); save(true);
+  }
+}
+function hurtPlayer(dmg,reason='',injuryKind=null,injuryChance=.5){
+  if(dmg<=0) return;
+  S.hp=clamp(S.hp-dmg,0,100);
+  toast(`🤕 ${reason}，生命 -${Math.round(dmg)}`,3600);
+  beep(180,.25,'square',.09);
+  if(injuryKind&&Math.random()<injuryChance) injure(injuryKind,1,reason);
+  refreshHUD();
+  if(S.hp<=0) die(reason);
+}
+function treatInjury(kind){
+  const d=INJURY_DEFS[kind];
+  if(!d||!(S.injuries[kind]>0)){ toast('🩹 這個傷已經好了'); return false; }
+  if(S.inv[d.item]<=0){ toast(`${d.icon} 沒有${d.treat}，去工作台便宜做（按 C）`); return false; }
+  S.inv[d.item]--;
+  S.injuries[kind]=Math.max(0,S.injuries[kind]-1);
+  S.hp=clamp(S.hp+(kind==='burn'?14:10),0,100);
+  toast(S.injuries[kind]>0
+    ?`${d.icon} ${d.name}好一點了，還需要再治療`
+    :`✅ ${d.name}治好了，舒服多了`);
+  beep(820,.18,'triangle',.08); refreshHUD(); save(true); return true;
+}
+function injurySpeedFactor(){
+  let f=1;
+  if(S.injuries.fracture>0) f*=.55;
+  if(S.injuries.bleeding>0) f*=.88;
+  if(S.injuries.burn>0) f*=.92;
+  return f;
+}
+// death: drop backpack bag at spot for 1 real hour, respawn at own bed
+let dropBagMesh=null, remoteDropBag=null;
+function dropBagVisual(bag,remote=false){
+  const g=new THREE.Group();
+  const sack=sph(.55,new THREE.MeshStandardMaterial({color:remote?0x7a4fa3:0xb98a58,roughness:.95}),0,.5,0);
+  sack.scale.set(1,1.15,1); g.add(sack);
+  g.add(cyl(.16,.24,.3,M.woodDark,0,1.18,0,8));
+  const beam=new THREE.Mesh(new THREE.CylinderGeometry(.32,.5,7,10,1,true),
+    new THREE.MeshBasicMaterial({color:0xffd98a,transparent:true,opacity:.2,side:THREE.DoubleSide,depthWrite:false}));
+  beam.position.y=3.5; g.add(beam);
+  const label=nameSprite(remote?`🎒 ${bag.owner||'夥伴'}的掉落包`:'🎒 我的掉落包','#ffd98a');
+  label.scale.set(2.6,.65,1); label.position.y=2.1; g.add(label);
+  g.position.set(bag.x,groundH(bag.x,bag.z),bag.z);
+  scene.add(g); return g;
+}
+function refreshDropBagVisual(){
+  if(dropBagMesh){ scene.remove(dropBagMesh); dropBagMesh=null; }
+  if(S.dropBag&&S.dropBag.expiresAt>Date.now())
+    dropBagMesh=dropBagVisual(S.dropBag);
+  else if(S.dropBag&&S.dropBag.expiresAt<=Date.now()){
+    S.dropBag=null; toast('🎒 掉落包超過 1 小時，已經消失了…',4600); save(true);
+  }
+}
+function respawnPoint(){
+  const bed=placed.find(p=>p.type==='bed');
+  if(bed) return {x:bed.group.position.x+1.2,z:bed.group.position.z,bed:true};
+  return {x:0,z:2,bed:false};
+}
+function die(reason=''){
+  const spot={x:player.position.x,z:player.position.z};
+  const items={};
+  for(const [k,v] of Object.entries(S.inv)) if(v>0){ items[k]=v; S.inv[k]=0; }
+  if(Object.keys(items).length){
+    S.dropBag={x:+spot.x.toFixed(1),z:+spot.z.toFixed(1),items,
+      expiresAt:Date.now()+3600_000,owner:S.name};
+    refreshDropBagVisual();
+    netSend({type:'dropbag',bag:S.dropBag,
+      text:`${S.name} 出事了，背包掉在原地 🎒（1 小時內可撿回，夥伴也能幫忙守／撿）`});
+  }
+  S.vehicle=null; player.visible=true;
+  S.hp=60; S.hunger=Math.max(S.hunger,45); S.thirst=Math.max(S.thirst,45);
+  S.energy=Math.max(S.energy,50); S.toiletNeed=Math.max(S.toiletNeed,55);
+  S.injuries={bleeding:0,fracture:0,burn:0};
+  const rp=respawnPoint();
+  player.position.set(rp.x,groundH(rp.x,rp.z),rp.z);
+  toast(`😵 ${reason||'你出事了'}…你在${rp.bed?'自己的床':'營火旁'}醒來。`
+    +(S.dropBag?'背包掉在原地，1 小時內回去撿（地圖 🎒 標記），夥伴也能幫你撿。'
+      :'背包是空的，沒掉東西。')
+    +(rp.bed?'':'先蓋一張床，下次就能在床上醒來。'),7200);
+  beep(330,.5,'sine',.09);
+  refreshHUD(); save(true);
+}
+function recoverDropBag(remote=false){
+  const bag=remote?remoteDropBag?.bag:S.dropBag;
+  if(!bag) return;
+  if(bag.expiresAt<=Date.now()){
+    toast('🎒 掉落包已經消失了');
+    if(remote){ if(remoteDropBag.mesh) scene.remove(remoteDropBag.mesh); remoteDropBag=null; }
+    else { S.dropBag=null; refreshDropBagVisual(); save(true); }
+    return;
+  }
+  let took=[],left=false;
+  for(const [item,count] of Object.entries(bag.items)){
+    const added=addToBackpack(item,count);
+    if(added>0) took.push(`${ITEM_DEFS[item]?.icon||''} ${ITEM_DEFS[item]?.name||item}×${added}`);
+    bag.items[item]-=added;
+    if(bag.items[item]>0) left=true;
+  }
+  if(!took.length){ toast(backpackFullHint(),4200); return; }
+  toast(`🎒 撿回掉落包：${took.join('、')}${left?'（背包滿了，剩下的還在包裡）':''}`,5200);
+  beep(1020,.22,'triangle',.09);
+  if(!left){
+    if(remote){
+      netSend({type:'claimbag',owner:bag.owner,
+        text:`${S.name} 幫忙撿回了 ${bag.owner||'夥伴'} 的掉落包 🎒`});
+      if(remoteDropBag.mesh) scene.remove(remoteDropBag.mesh);
+      remoteDropBag=null;
+    } else {
+      S.dropBag=null; refreshDropBagVisual();
+      netSend({type:'claimbag',owner:S.name,text:`${S.name} 撿回自己的掉落包了 🎒`});
+    }
+  } else if(!remote){ refreshDropBagVisual(); }
+  refreshHUD(); save(true);
+}
+// random breakdown while traveling (forgiving, wear-scaled, warned)
+let breakdownCooldownUntil=0;
+function maybeBreakdown(v,dt){
+  const d=v.dash; if(!d||!d.engineOn) return;
+  if(performance.now()<breakdownCooldownUntil) return;
+  if(Math.abs(v.speed)<(v.kind==='plane'?18:v.kind==='boat'?2.5:4)) return;
+  const h=healthForVehicle(v);
+  const wear=100-Math.min(h.engine,h.oil,h.battery);
+  // per-second chance: healthy ~0.004%/s, neglected up to ~0.12%/s
+  const p=(0.00004+Math.pow(Math.max(0,wear-35)/65,2)*0.0012)*dt;
+  if(Math.random()>p) return;
+  breakdownCooldownUntil=performance.now()+240000;
+  if(v.kind==='plane'){
+    d.engineOn=false; d.broken=true;
+    toast('⚠️ 引擎故障！失去動力，滑翔中——保持速度、找平地迫降，記得放起落架（G）',7200);
+    beep(440,.6,'square',.1);
+    netSend({type:'action',text:`${S.name} 的飛機引擎故障，正在滑翔迫降 🛩️⚠️`});
+  } else if(v.kind==='boat'){
+    d.engineOn=false; d.broken=true; d.leak=true; d.leakTimer=150;
+    toast('⚠️ 遊艇引擎故障還開始漏水！用維修包（U）修，或靠岸擱淺保船，150 秒內處理',7200);
+    beep(440,.6,'square',.1);
+    netSend({type:'action',text:`${S.name} 的遊艇引擎故障漏水，快來幫忙 🛥️⚠️`});
+  } else {
+    d.engineOn=false; d.broken=true;
+    h.engine=clamp(h.engine-18,0,100);
+    toast('⚠️ 車子突然熄火拋錨了！按 U 用維修包或去車庫修，故障燈早有警告',6400);
+    beep(330,.5,'square',.1);
+    netSend({type:'action',text:`${S.name} 的車拋錨了 🚗⚠️`});
+  }
+  save(true);
+}
+
 // ---------- maps: minimap + 大地圖 ----------
 function currentZone(){
   let best=ZONES[0],bd=1e9;
@@ -2816,7 +4220,7 @@ function drawMapCanvas(c,big){
   HIGHWAY.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz)));
   x.closePath(); x.stroke();
   // lakes
-  for(const L of [LAKE,POND]){ x.fillStyle='#3d8fc4'; x.beginPath();
+  for(const L of [LAKE,POND,SEA]){ x.fillStyle='#3d8fc4'; x.beginPath();
     x.arc(px(L.x),py(L.z),L.r*scale,0,6.29); x.fill(); }
   // landmarks
   const dot=(lx,lz,color,r)=>{ x.fillStyle=color; x.beginPath(); x.arc(px(lx),py(lz),r,0,6.29); x.fill(); };
@@ -2828,6 +4232,8 @@ function drawMapCanvas(c,big){
   dot(-146,108,'#ff5f6d',big?5:2.8);      // lighthouse
   dot(PARKING_POS.x,PARKING_POS.z,'#ffd166',big?7:3.6); // 車庫停車區
   dot(GARDEN_POS.x,GARDEN_POS.z,'#7dff8a',big?7:3.6);   // 菜園
+  dot(DOCK_POS.x+10,DOCK_POS.z,'#5ff2c0',big?7:3.6);    // 碼頭
+  dot(HANGAR_POS.x,HANGAR_POS.z,'#ffffff',big?7:3.6);   // 機棚
   if(big) for(const loot of loots) dot(loot.group.position.x,loot.group.position.z,
     loot.table==='rare'?'#ff8fab':'rgba(255,233,168,.75)',3.2); // 補給箱（低調標記）
   vehicles.forEach(v=>{ x.fillStyle='#ff5f6d';
@@ -2840,6 +4246,15 @@ function drawMapCanvas(c,big){
   }
   if(S.partnerAI&&partner.visible) dot(partner.position.x,partner.position.z,'#ff9ec7',big?7:3.6);
   remotes.forEach(av=>dot(av.position.x,av.position.z,'#5ff2c0',big?7:3.6));
+  if(S.dropBag&&S.dropBag.expiresAt>Date.now()){
+    x.font=`bold ${big?24:15}px sans-serif`; x.textAlign='center';
+    x.fillText('🎒',px(S.dropBag.x),py(S.dropBag.z));
+  }
+  if(typeof remoteDropBag!=='undefined'&&remoteDropBag){
+    x.font=`bold ${big?24:15}px sans-serif`; x.textAlign='center';
+    x.fillText('🎒',px(remoteDropBag.bag.x),py(remoteDropBag.bag.z));
+  }
+  drawRouteOnMap(x,C,scale,big);
   // player arrow
   x.save(); x.translate(px(player.position.x),py(player.position.z));
   x.rotate(Math.atan2(Math.sin(player.rotation.y),Math.cos(player.rotation.y))+Math.PI);
@@ -2854,7 +4269,9 @@ function drawMapCanvas(c,big){
     x.fillText('🧭 北',C,26);
     x.font='bold 15px "Noto Sans TC",sans-serif';
     x.fillText('🚙 車庫',px(PARKING_POS.x),py(PARKING_POS.z)-14);
-    x.fillText('🌱 菜園',px(GARDEN_POS.x),py(GARDEN_POS.z)-14); }
+    x.fillText('🌱 菜園',px(GARDEN_POS.x),py(GARDEN_POS.z)-14);
+    x.fillText('⛵ 碼頭',px(DOCK_POS.x+10),py(DOCK_POS.z)-14);
+    x.fillText('🛩️ 機場',px(HANGAR_POS.x),py(HANGAR_POS.z)-14); }
 }
 function drawMinimap(){
   drawMapCanvas($('minimap'),false);
@@ -2868,31 +4285,350 @@ function drawMinimap(){
 function toggleMap(){
   const panel=$('mapPanel');
   panel.classList.toggle('hidden');
-  if(!panel.classList.contains('hidden')) drawMapCanvas($('bigMap'),true);
+  if(!panel.classList.contains('hidden')){ renderNavPois(); drawMapCanvas($('bigMap'),true); }
+}
+$('bigMap').addEventListener('pointerdown',e=>{
+  const c=$('bigMap'),r=c.getBoundingClientRect();
+  const px=(e.clientX-r.left)/r.width*c.width, py=(e.clientY-r.top)/r.height*c.height;
+  const C=c.width/2, scale=(C-6)/WORLD_R;
+  const wx=(px-C)/scale, wz=(py-C)/scale;
+  if(Math.hypot(wx,wz)>WORLD_R+10) return;
+  // snap to a nearby POI when tapping close to one
+  const poi=navPois().find(p=>Math.hypot(p.x-wx,p.z-wz)<16);
+  setDestination(poi?{...poi}:{id:'pin',icon:'📍',name:'地圖標記點',x:wx,z:wz});
+  drawMapCanvas(c,true);
+});
+
+// ---------- 駕駛：陸地 / 遊艇 / 飛機 + 故障磨損 ----------
+let dashDrawTimer=0;
+function updateSmoke(v,dt,t){
+  const h=healthForVehicle(v);
+  const intensity=clamp(Math.max((v.dash.temp-100)/22,(42-h.engine)/42,h.fuelLeak?.35:0),0,1);
+  const steam=v.dash.temp>104;
+  v.smoke?.forEach((puff,i)=>{
+    puff.visible=intensity>.04;
+    if(!puff.visible) return;
+    const ph=(t*.55+puff.userData.phase)%1;
+    const frontZ=v.kind==='boat'?4.6:v.kind==='plane'?3.8:v.kind==='truck'?3.3:2.0;
+    puff.position.set(Math.sin(ph*7+i)*.35,1.15+ph*2.6,frontZ-ph*1.2);
+    const sc=.55+ph*1.9; puff.scale.set(sc,sc,sc);
+    puff.material.color.set(steam?0xeaf6ff:0x555b63);
+    puff.material.opacity=intensity*(1-ph)*.5;
+  });
+  v._smoke=intensity>.25;
+}
+function updateVehicle(dt,ix,iz,t){
+  const v=S.vehicle,g=v.group,h=healthForVehicle(v),d=v.dash;
+  const gasIn=clamp(-iz,0,1),brakeIn=clamp(iz,0,1),steerIn=clamp(-ix,-1,1);
+  const hasFuel=S.fuel>0;
+  d.startCooldown=Math.max(0,(d.startCooldown||0)-dt);
+  if(!d.engineOn&&gasIn>0&&Math.abs(v.speed)<.5&&d.startCooldown<=0){
+    d.startCooldown=3; toggleEngine(); }
+  maybeBreakdown(v,dt);
+  if(v.kind==='boat'&&d.leak){
+    d.leakTimer=(d.leakTimer??150)-dt;
+    g.position.y-=dt*.012; // slowly taking water
+    if(Math.floor(d.leakTimer)%30===0&&d.leakTimer>0&&!v._leakTick){
+      v._leakTick=true;
+      toast(`💧 遊艇漏水中，還剩約 ${Math.ceil(d.leakTimer)} 秒，按 U 用維修包修船！`,4200);
+    }
+    if(Math.floor(d.leakTimer)%30!==0) v._leakTick=false;
+    if(d.leakTimer<=0){ d.leak=false; d.broken=false;
+      die('遊艇沉了'); return 0; }
+  }
+  const powerFactor=!d.engineOn||!hasFuel||d.broken?0
+    :clamp(.35+h.engine/100*.75,0,1.05)*(d.temp>112?.45:d.temp>104?.7:1);
+  // fuel leak + consumption
+  if(h.fuelLeak&&S.fuel>0){
+    S.fuel=clamp(S.fuel-dt*.55,0,100);
+    if(!v._leakWarned){ v._leakWarned=true; toast('💧 車子在漏油！油量掉很快，按 U 維修止漏',4600); }
+  }
+  if(d.engineOn&&hasFuel)
+    S.fuel=clamp(S.fuel-dt*(.05+v.throttle*.34)*(v.kind==='truck'||v.kind==='boat'?1.5:v.kind==='plane'?1.8:1),0,100);
+  if(S.fuel<=0&&d.engineOn){ d.engineOn=false; toast('⛽ 沒油熄火了！滑行到加油站，或下車走過去'); }
+  else if(S.fuel<15&&S.fuel>0&&!v._fuelWarned){ v._fuelWarned=true;
+    toast('⛽ 油量低，導航選加油站或按 M 看地圖'); }
+  if(S.fuel>20) v._fuelWarned=false;
+
+  if(v.kind==='boat'){
+    // throttle lever: W/S push lever, boat keeps way with inertia
+    if(gasIn>0) v.throttle=clamp(v.throttle+dt*.55,-.35,1);
+    if(brakeIn>0) v.throttle=clamp(v.throttle-dt*.7,-.35,1);
+    if(keys[' ']) v.throttle=THREE.MathUtils.lerp(v.throttle,0,dt*3);
+    const target=v.throttle*v.maxSpeed*powerFactor;
+    v.speed=THREE.MathUtils.lerp(v.speed,target,1-Math.pow(.35,dt));
+    v.steer=THREE.MathUtils.lerp(v.steer,steerIn,1-Math.pow(.01,dt));
+    const rudderAuthority=clamp(Math.abs(v.speed)/7,.12,1);
+    g.rotation.y+=v.steer*.42*rudderAuthority*dt*Math.sign(v.speed||1);
+    g.position.x+=Math.sin(g.rotation.y)*v.speed*dt;
+    g.position.z+=Math.cos(g.rotation.y)*v.speed*dt;
+    const w=waterAt(g.position.x,g.position.z);
+    v.depth=w?w.level-groundH(g.position.x,g.position.z):0;
+    if(!w||v.depth<.55){ // grounding: gentle, forgiving
+      v.speed*=.25; v.throttle*=.4;
+      g.position.x-=Math.sin(g.rotation.y)*1.2; g.position.z-=Math.cos(g.rotation.y)*1.2;
+      if(d.crashCooldown<=0){ d.crashCooldown=2.5;
+        damageVehicle(v,3,'擱淺擦到湖底'); toast('⚓ 水太淺擱淺了，倒船回深水區');
+        if(Math.abs(v.speed)>9) hurtPlayer(7,'擱淺撞擊','bleeding',.35); }
+    }
+    const bobY=(w?w.level:.08)+Math.sin(t*1.15)*.07+Math.abs(v.speed)*.004;
+    g.position.y=THREE.MathUtils.lerp(g.position.y,bobY,dt*3);
+    g.rotation.z=THREE.MathUtils.lerp(g.rotation.z,
+      -v.steer*clamp(Math.abs(v.speed)/16,0,1)*.16+Math.sin(t*.9)*.018,dt*2.5);
+    g.rotation.x=THREE.MathUtils.lerp(g.rotation.x,
+      clamp(-v.throttle*.045,-.05,.03)+Math.sin(t*.75)*.012,dt*2);
+  } else if(v.kind==='plane'){
+    if(gasIn>0) v.throttle=clamp(v.throttle+dt*.6,0,1);
+    if(brakeIn>0) v.throttle=clamp(v.throttle-dt*.75,0,1);
+    const pitchIn=(keys['arrowdown']?1:0)-(keys['arrowup']?1:0)
+      +(joy.active?-joy.y*.7:0);
+    const rollIn=steerIn;
+    v.roll=THREE.MathUtils.lerp(v.roll||0,rollIn*.75,1-Math.pow(.01,dt));
+    v.pitch=clamp((v.pitch||0)+pitchIn*dt*.55,-.42,.48);
+    if(pitchIn===0) v.pitch=THREE.MathUtils.lerp(v.pitch,(v.alt||0)>2?.02:0,dt*1.4);
+    const airborne=(v.alt||0)>.4;
+    const drag=airborne?.16:.3;
+    v.speed+=(v.throttle*v.accel*powerFactor-v.speed*drag
+      -(airborne?Math.sin(v.pitch)*7.5:0))*dt;
+    if(keys[' ']&&!airborne) v.speed-=v.speed*2.6*dt; // wheel brakes
+    v.speed=clamp(v.speed,0,v.maxSpeed*(1+(v.flaps||0)*-.12));
+    // heading: rudder on ground, banked turn in air
+    g.rotation.y+=(airborne?Math.tan(v.roll)*.32:steerIn*.55*clamp(v.speed/12,0,1))*dt
+      *(v.speed>1?1:0);
+    const liftSpeed=17-(v.flaps||0)*.16;
+    v.stallWarn=airborne&&v.speed<liftSpeed*.92&&v.pitch>.12;
+    if(v.stallWarn&&!v._stallBeep){ v._stallBeep=true; beep(1250,.18,'square',.06);
+      toast('⚠️ 失速警告！推低機頭、加油門',2600); }
+    if(!v.stallWarn) v._stallBeep=false;
+    if(!airborne){
+      if(v.speed>liftSpeed&&v.pitch>.07){ v.alt=.5; v.vy=2.2;
+        toast('🛫 起飛了！A/D 傾斜轉彎，↓ 拉機頭爬升，F 襟翼，G 起落架',4600); }
+      else { v.alt=0; v.vy=0; }
+    } else {
+      const lift=clamp((v.speed-liftSpeed*.72)/14,0,1.25);
+      v.vy=THREE.MathUtils.lerp(v.vy||0,
+        Math.sin(v.pitch)*v.speed*.62+(lift-.72)*7,dt*1.8);
+      v.alt=Math.max(0,(v.alt||0)+v.vy*dt);
+      if(v.alt>150){ v.alt=150; v.vy=Math.min(v.vy,0); }
+      if(v.alt<=0){
+        const hard=(v.vy||0)<-6||Math.abs(v.roll)>.55;
+        const crash=(v.vy||0)<-13||Math.abs(v.roll)>.95;
+        if(crash&&Math.random()<.5){ die('飛機墜毀'); return 0; }
+        if(!v.gearDown){ damageVehicle(v,11,'起落架沒放就降落');
+          hurtPlayer(12,'機腹迫降擦傷','bleeding',.5); }
+        else if(hard){ damageVehicle(v,6,'重落地');
+          hurtPlayer(8,'重落地撞傷','fracture',.35); }
+        else toast(d.broken?'🛬 引擎故障下成功迫降，太厲害了！':'🛬 平穩降落，漂亮！');
+        v.alt=0; v.vy=0; v.pitch=0; v.roll=0;
+      }
+    }
+    g.position.x+=Math.sin(g.rotation.y)*v.speed*dt;
+    g.position.z+=Math.cos(g.rotation.y)*v.speed*dt;
+    const groundY=Math.max(groundH(g.position.x,g.position.z),
+      waterAt(g.position.x,g.position.z)?.level??-99);
+    g.position.y=groundY+.55+(v.alt||0);
+    g.rotation.z=-(v.roll||0);
+    g.rotation.x=-(v.pitch||0);
+    if(g.userData.prop) g.userData.prop.rotation.z+=dt*(d.engineOn?18+v.throttle*55:0);
+    g.userData.wheels.forEach(w=>{ w.rotation.x+=v.speed*dt/v.wheelR;
+      w.visible=v.gearDown; });
+  } else {
+    // ---- land vehicles (ETS feel + faults) ----
+    v.throttle=THREE.MathUtils.lerp(v.throttle,gasIn,1-Math.pow(.02,dt));
+    const offroad=!nearRoad(g.position.x,g.position.z)
+      &&Math.hypot(g.position.x-PARKING_POS.x,g.position.z-PARKING_POS.z)>10;
+    v._offroad=offroad;
+    const effMax=v.maxSpeed*(offroad?.72+modsFor(S.vehicleSel[v.kind]).tires*.14:1)
+      *(h.tires<15?.45:1);
+    if(gasIn>0&&powerFactor>0){
+      const taper=clamp(1-Math.max(0,v.speed)/Math.max(4,effMax),.1,1);
+      // misfire when engine is sick: jerky power
+      const misfire=h.engine<35?(Math.sin(t*23)>.25?1:.25):1;
+      v.speed+=v.throttle*v.accel*taper*powerFactor*misfire*dt;
+    }
+    const brakePower=v.brake*clamp(.3+h.brakes/100*.85,0,1.1); // brake fade
+    if(brakeIn>0){
+      if(v.speed>.6) v.speed-=brakeIn*brakePower*dt;
+      else if(powerFactor>0) v.speed-=brakeIn*v.accel*.5*powerFactor*dt;
+    }
+    if(keys[' ']) v.speed-=v.speed*3.2*dt;
+    v.speed-=v.speed*(gasIn>0?.055:.32)*dt;
+    if(Math.abs(v.speed)<.04&&gasIn===0&&brakeIn===0) v.speed=0;
+    v.speed=clamp(v.speed,-v.maxSpeed*.3,Math.max(effMax,Math.abs(v.speed)-dt*6));
+    const steerMax=clamp(1.15-Math.abs(v.speed)/v.maxSpeed*.78,.34,1.15);
+    // flat / worn tires pull to one side + vibration
+    const pull=h.tires<18?.34:h.tires<35?.13:0;
+    const steerTarget=steerIn*steerMax+pull*Math.sign(v.speed||1);
+    v.steer=THREE.MathUtils.lerp(v.steer,steerTarget,
+      1-Math.pow(steerIn===0?.004:.02,dt));
+    const wheelBase=v.kind==='truck'?5.4:v.kind==='car'?2.9:1.8;
+    if(Math.abs(v.speed)>.05)
+      g.rotation.y+=Math.tan(v.steer*.62)/wheelBase*v.speed*dt*(v.kind==='moto'?1.5:1);
+    if(v.kind==='moto') g.rotation.z=THREE.MathUtils.lerp(g.rotation.z,
+      -v.steer*clamp(Math.abs(v.speed)/26,0,1)*.5,.1);
+    else if(h.tires<18&&Math.abs(v.speed)>3)
+      g.rotation.z=Math.sin(t*31)*.012; // flat-tire vibration
+    g.position.x+=Math.sin(g.rotation.y)*v.speed*dt;
+    g.position.z+=Math.cos(g.rotation.y)*v.speed*dt;
+    g.position.y=groundH(g.position.x,g.position.z)+(v.kind==='car'?.02:0);
+    const ahead=groundH(g.position.x+Math.sin(g.rotation.y)*2.4,g.position.z+Math.cos(g.rotation.y)*2.4);
+    g.rotation.x=THREE.MathUtils.lerp(g.rotation.x,clamp((g.position.y-ahead)*.2,-.3,.3),.1);
+    g.userData.wheels.forEach((w,i)=>{ w.rotation.x+=v.speed*dt/v.wheelR;
+      if(v.kind!=='moto'&&i<2) w.rotation.y=v.steer*.55; });
+    // collisions with trees/rocks/buildings at speed
+    d.crashCooldown-=dt;
+    if(Math.abs(v.speed)>4.5&&d.crashCooldown<=0){
+      const hit=[...harvestables.filter(hh=>hh.hp>0),...placed]
+        .find(o=>dist2D(g.position,o.group.position)<1.7);
+      if(hit){
+        const impact=Math.abs(v.speed);
+        v.speed*=-.18; d.crashCooldown=1.6;
+        damageVehicle(v,clamp(impact*.55,3,16),'撞到了');
+        const belt=S.seatbelt?.45:1;
+        if(impact>24&&!S.seatbelt&&Math.random()<.35){ die('高速車禍'); return 0; }
+        if(impact>9) hurtPlayer(clamp((impact-8)*1.5,3,30)*belt,'車禍撞擊',
+          impact>15?'fracture':'bleeding',impact>15?.55:.4);
+        if(h.fuelLeak&&Math.random()<.18) injure('burn',1,'漏油起火擦傷');
+        g.position.x-=Math.sin(g.rotation.y)*1.1;
+        g.position.z-=Math.cos(g.rotation.y)*1.1;
+      }
+    }
+  }
+  const dC=Math.hypot(g.position.x,g.position.z);
+  if(dC>WORLD_R+38){ g.position.multiplyScalar((WORLD_R+38)/dC); v.speed*=.5; }
+  if(v.kind==='boat'&&dC>WORLD_R+30) toast('🧭 快到海灣邊界了，掉頭回碼頭吧',2600);
+
+  // ---- wear / temperature / electrics (realistic, forgiving) ----
+  const distKm=Math.abs(v.speed)*dt/1000;
+  h.odometer+=distKm; h.trip+=distKm;
+  d.wearTimer+=dt;
+  if(d.wearTimer>1){
+    const wdt=d.wearTimer; d.wearTimer=0;
+    const load=v.throttle, off=v._offroad?1.8:1;
+    if(d.engineOn){
+      h.oil=clamp(h.oil-wdt*.012*(1+load),0,100);
+      h.engine=clamp(h.engine-wdt*(.006+load*.02+(h.oil<25?.05:0)+(d.temp>108?.06:0)),0,100);
+      h.coolant=clamp(h.coolant-wdt*.008,0,100);
+      h.battery=clamp(h.battery+wdt*.05,0,100); // alternator charges
+    } else h.battery=clamp(h.battery-wdt*.004,0,100);
+    if(Math.abs(v.speed)>1){
+      h.tires=clamp(h.tires-wdt*.02*off*(1+Math.abs(v.steer)),0,100);
+      if(brakeIn>0) h.brakes=clamp(h.brakes-wdt*.03,0,100);
+    }
+    // random breakdown when neglected
+    if(d.engineOn&&vehicleWearScore(h)<18&&Math.random()<.02){
+      d.engineOn=false;
+      toast('🔥 車子故障熄火了！故障燈都亮了，按 U 維修（維修包應急）',5200);
+      S.hazard=true;
+    }
+  }
+  const targetTemp=!d.engineOn?38
+    :82+v.throttle*16+(100-h.coolant)*.22+(h.oil<25?9:0)+(v.kind==='plane'?(v.alt||0)*-.02:0);
+  d.temp=THREE.MathUtils.lerp(d.temp,clamp(targetTemp,35,128),dt*.12);
+  if(d.temp>118&&d.engineOn){ d.engineOn=false; S.hazard=true;
+    toast('🌡️ 水溫太高，引擎保護熄火！等冷卻或按 U 修水箱/機油',5200); }
+  d.voltage=d.engineOn?clamp(12.4+h.battery/100*1.9,11.8,14.4)
+    :clamp(10.8+h.battery/100*1.9,9.5,12.8);
+  const maxRpm=v.kind==='moto'?9500:v.kind==='plane'?2700:v.kind==='boat'?4200:6500;
+  const idleRpm=v.kind==='plane'?650:820;
+  const speedRpm=Math.abs(v.speed)/Math.max(1,v.maxSpeed)*(maxRpm*.72);
+  d.rpm=d.engineOn?clamp(idleRpm+v.throttle*(maxRpm-idleRpm)*.82+speedRpm*.35,idleRpm,maxRpm):0;
+  d.dispSpeed=THREE.MathUtils.lerp(d.dispSpeed,Math.abs(v.speed)*3.6,1-Math.pow(.001,dt));
+  d.dispRpm=THREE.MathUtils.lerp(d.dispRpm,d.rpm,1-Math.pow(.001,dt));
+  // seatbelt reminder
+  if(!S.seatbelt&&Math.abs(v.speed)>3&&v.kind!=='boat'){
+    d.seatbeltTimer+=dt;
+    if(d.seatbeltTimer>6){ d.seatbeltTimer=0; beep(1320,.12,'square',.04);
+      toast('💺 安全帶未繫！按 Y 或點「繫安全帶」',2600); }
+  }
+  updateSmoke(v,dt,t);
+  // cockpit visuals
+  v.cockpit.visible=S.camMode==='first';
+  if(v.cockpit.userData.wheel){
+    if(v.kind==='moto') v.cockpit.userData.wheel.rotation.y=v.steer*.6;
+    else v.cockpit.userData.wheel.rotation.z=-v.steer*2.1;
+  }
+  const cluster=v.cockpit.userData.cluster;
+  if(cluster){
+    cluster.userData.speedNeedle.rotation.z=2.25-clamp(Math.abs(v.speed)/v.maxSpeed,0,1)*4.5;
+    cluster.userData.rpmNeedle.rotation.z=2.25-clamp(d.rpm/maxRpm,0,1)*4.5;
+  }
+  engineSound(d.engineOn,clamp(d.rpm/maxRpm,0,1));
+  const blink=(performance.now()/420|0)%2===0;
+  v.indL.material.color.set((S.hazard||S.indicator===-1)&&blink?0xffb03a:0x554411);
+  v.indR.material.color.set((S.hazard||S.indicator===1)&&blink?0xffb03a:0x554411);
+  if((S.indicator!==0||S.hazard)&&blink&&!v._indTick){ v._indTick=true; beep(1150,.03,'square',.018); }
+  if(!blink) v._indTick=false;
+  player.position.copy(g.position); player.rotation.y=g.rotation.y;
+  // HUD: big cluster + nav (first-person gets the big in-car nav screen)
+  $('cockpitHud').classList.remove('hidden');
+  $('cockpitHud').classList.toggle('first',S.camMode==='first');
+  $('speedo').classList.add('hidden');
+  $('driveHud').classList.add('hidden');
+  $('driveTouch').classList.remove('hidden');
+  dashDrawTimer-=dt;
+  if(dashDrawTimer<=0){
+    dashDrawTimer=.12;
+    drawCluster(v);
+    if(S.camMode==='first'){
+      drawNavScreen($('navScreen'));
+      $('navScreenText').textContent=NAV.dest
+        ?`${NAV.arrow} ${NAV.instruction}・${NAV.dest.name} 剩 ${Math.round(NAV.remain)}m`
+        :'🧭 按 M 開大地圖，點目的地開始導航';
+      const navCanvas=v.cockpit.userData.navCanvas;
+      if(navCanvas){ drawNavScreen(navCanvas); v.cockpit.userData.navTex.needsUpdate=true; }
+    }
+  }
+  if(S.camMode==='third')
+    camYaw=THREE.MathUtils.lerp(camYaw,g.rotation.y+Math.PI,1-Math.pow(.12,dt));
+  return Math.abs(v.speed);
 }
 
 // ---------- main loop ----------
 const clock=new THREE.Clock();
-let saveTimer=0, partnerState={timer:0,tx:3,tz:4,mode:'follow'};
+let saveTimer=0, bodyWarnTimer=20, partnerState={timer:0,tx:3,tz:4,mode:'follow'};
 function update(dt){
   const t=clock.elapsedTime;
   // time: full day = 8 real minutes
   S.time+=dt*(24/480);
   if(S.time>=24){ S.time-=24; S.day++; toast(`🌅 第 ${S.day} 天，新的開始`); save(); }
-  // survival
-  S.hunger=clamp(S.hunger-dt*.22,0,100);
-  if(S.hunger<=0) S.hp=clamp(S.hp-dt*1.1,0,100);
-  else if(S.hunger>55) S.hp=clamp(S.hp+dt*.55,0,100);
-  if(S.hp<=0){ S.hp=55; S.hunger=55; player.position.set(0,0,2); S.vehicle=null; player.visible=true;
-    toast('😵 你昏倒了，夥伴把你拖回營火旁…'); }
+  // body simulation: forgiving rates (needs last roughly 25-60 real minutes)
+  const active=S.vehicle?0.55:1;
+  S.hunger=clamp(S.hunger-dt*.055*active,0,100);
+  S.thirst=clamp(S.thirst-dt*.075*active,0,100);
+  S.toiletNeed=clamp(S.toiletNeed-dt*.058,0,100);
+  S.hygiene=clamp(S.hygiene-dt*.024*active,0,100);
+  S.energy=clamp(S.energy-dt*(S.time>=22||S.time<6?.062:.04),0,100);
+  const stMax=staminaMax();
+  S.stamina=clamp(S.stamina+dt*(7+S.fitness*.08),0,stMax);
+  let hpRate=0;
+  if(S.hunger<=0) hpRate-=.55;
+  if(S.thirst<=0) hpRate-=.8;
+  if(S.toiletNeed<=0) hpRate-=.35;
+  if(S.hygiene<=0) hpRate-=.22;
+  if(S.energy<=0) hpRate-=.45;
+  if(hpRate===0&&S.hunger>45&&S.thirst>35&&S.energy>25) hpRate=.5;
+  S.hp=clamp(S.hp+dt*hpRate,0,100);
+  bodyWarnTimer-=dt;
+  if(bodyWarnTimer<=0){
+    bodyWarnTimer=45;
+    const mood=bodyMood();
+    if(mood.icon!=='😊'&&Math.min(S.hunger,S.thirst,S.toiletNeed,S.energy)<28)
+      toast(`${mood.icon} ${mood.text}（按 O 看身體狀態）`,4200);
+  }
+  // injuries drain / slow healing
+  if(S.injuries.bleeding>0) S.hp=clamp(S.hp-dt*.35*S.injuries.bleeding,0,100);
+  if(S.injuries.burn>0) S.hp=clamp(S.hp-dt*.18*S.injuries.burn,0,100);
+  if(S.hp<=0) die('你倒下了');
   shootCooldown=Math.max(0,shootCooldown-dt);
 
   // ---- movement input ----
   let ix=0,iz=0;
-  if(keys['w']||keys['arrowup']) iz-=1;
-  if(keys['s']||keys['arrowdown']) iz+=1;
-  if(keys['a']||keys['arrowleft']) ix-=1;
-  if(keys['d']||keys['arrowright']) ix+=1;
+  const flying=S.vehicle?.kind==='plane';
+  if(keys['w']||(!flying&&keys['arrowup'])) iz-=1;
+  if(keys['s']||(!flying&&keys['arrowdown'])) iz+=1;
+  if(keys['a']||(!flying&&keys['arrowleft'])) ix-=1;
+  if(keys['d']||(!flying&&keys['arrowright'])) ix+=1;
   if(joy.active){ ix+=joy.x; iz+=joy.y; }
   if(touchDrive.left) ix-=1; if(touchDrive.right) ix+=1;
   if(touchDrive.gas) iz-=1; if(touchDrive.brake) iz+=1;
@@ -2900,91 +4636,25 @@ function update(dt){
   let playerSpeed=0;
 
   if(S.vehicle){
-    const v=S.vehicle, g=v.group;
-    // ETS-like smooth driving: throttle/brake are separate, steering is
-    // speed-sensitive and self-centres, acceleration tapers near top speed.
-    const gasIn=clamp(-iz,0,1), brakeIn=clamp(iz,0,1), steerIn=clamp(-ix,-1,1);
-    v.throttle=THREE.MathUtils.lerp(v.throttle,gasIn,1-Math.pow(.02,dt));
-    const hasFuel=S.fuel>0;
-    const offroad=!nearRoad(g.position.x,g.position.z)
-      &&Math.hypot(g.position.x-PARKING_POS.x,g.position.z-PARKING_POS.z)>10;
-    const effMax=v.maxSpeed*(offroad?.72+modsFor(S.vehicleSel[v.kind]).tires*.14:1);
-    if(gasIn>0&&hasFuel){
-      const taper=clamp(1-Math.max(0,v.speed)/effMax,.12,1);
-      v.speed+=v.throttle*v.accel*taper*dt;
-      S.fuel=clamp(S.fuel-dt*(.14+v.throttle*.3)*(v.kind==='truck'?1.5:1),0,100);
-      if(S.fuel<=0) toast('⛽ 沒油了！滑行到加油站，或下車走過去加油');
-      else if(S.fuel<15&&!v._fuelWarned){ v._fuelWarned=true; toast('⛽ 油量低，記得去加油站（地圖上有標）'); }
-    }
-    if(brakeIn>0){
-      if(v.speed>.6) v.speed-=brakeIn*v.brake*dt;                    // braking
-      else if(hasFuel) v.speed-=brakeIn*v.accel*.55*dt;              // reverse
-    }
-    if(keys[' ']) v.speed-=v.speed*3.4*dt;                            // hand brake
-    v.speed-=v.speed*(gasIn>0?.055:.32)*dt;                           // rolling drag
-    if(Math.abs(v.speed)<.04&&gasIn===0&&brakeIn===0) v.speed=0;
-    v.speed=clamp(v.speed,-v.maxSpeed*.32,Math.max(effMax,Math.abs(v.speed)-dt*6));
-    const steerMax=clamp(1.15-Math.abs(v.speed)/v.maxSpeed*.78,.34,1.15);
-    const steerTarget=steerIn*steerMax;
-    v.steer=THREE.MathUtils.lerp(v.steer,steerTarget,
-      1-Math.pow(steerIn===0?.004:.02,dt));                            // self-centring
-    const wheelBase=v.kind==='truck'?5.4:v.kind==='car'?2.9:1.8;
-    if(Math.abs(v.speed)>.05)
-      g.rotation.y+=Math.tan(v.steer*.62)/wheelBase*v.speed*dt*(v.kind==='moto'?1.5:1);
-    if(v.kind==='moto') g.rotation.z=THREE.MathUtils.lerp(g.rotation.z,
-      -v.steer*clamp(Math.abs(v.speed)/26,0,1)*.5,.1);
-    g.position.x+=Math.sin(g.rotation.y)*v.speed*dt;
-    g.position.z+=Math.cos(g.rotation.y)*v.speed*dt;
-    const dC=Math.hypot(g.position.x,g.position.z);
-    if(dC>WORLD_R){ g.position.multiplyScalar(WORLD_R/dC); v.speed*=.4; }
-    g.position.y=groundH(g.position.x,g.position.z)+(v.kind==='car'?.02:0);
-    const ahead=groundH(g.position.x+Math.sin(g.rotation.y)*2.4,g.position.z+Math.cos(g.rotation.y)*2.4);
-    g.rotation.x=THREE.MathUtils.lerp(g.rotation.x,clamp((g.position.y-ahead)*.2,-.3,.3),.1);
-    g.userData.wheels.forEach((w,i)=>{ w.rotation.x+=v.speed*dt/v.wheelR;
-      if(v.kind!=='moto'&&i<2) w.rotation.y=v.steer*.55; });
-    // cockpit: steering wheel / handlebar + gauge needles
-    v.cockpit.visible=S.camMode==='first';
-    if(v.cockpit.userData.wheel){
-      if(v.kind==='moto') v.cockpit.userData.wheel.rotation.y=v.steer*.6;
-      else v.cockpit.userData.wheel.rotation.z=-v.steer*2.1;
-    }
-    const rpm01=clamp(.14+v.throttle*.55+Math.abs(v.speed)/v.maxSpeed*.45,0,1);
-    const cluster=v.cockpit.userData.cluster;
-    if(cluster){
-      cluster.userData.speedNeedle.rotation.z=2.25-clamp(Math.abs(v.speed)/v.maxSpeed,0,1)*4.5;
-      cluster.userData.rpmNeedle.rotation.z=2.25-rpm01*4.5;
-    }
-    engineSound(true,rpm01);
-    // indicators blink
-    const blink=(performance.now()/420|0)%2===0;
-    v.indL.material.color.set(S.indicator===-1&&blink?0xffb03a:0x554411);
-    v.indR.material.color.set(S.indicator===1&&blink?0xffb03a:0x554411);
-    if(S.indicator!==0&&blink&&!v._indTick){ v._indTick=true; beep(1150,.03,'square',.018); }
-    if(!blink) v._indTick=false;
-    player.position.copy(g.position); player.rotation.y=g.rotation.y;
-    playerSpeed=Math.abs(v.speed);
-    // drive HUD
-    $('speedo').classList.remove('hidden');
-    $('speedo').textContent=Math.round(Math.abs(v.speed)*3.6)+' km/h';
-    $('driveHud').classList.remove('hidden');
-    $('driveTouch').classList.remove('hidden');
-    $('gearBox').textContent=v.speed<-.3?'R':(gasIn>0||v.speed>.3?'D':'N');
-    $('rpmFill').style.width=Math.round(rpm01*100)+'%';
-    $('fuelFill').style.width=S.fuel+'%';
-    $('fuelText').textContent=Math.round(S.fuel)+'%';
-    $('indL').className=S.indicator===-1&&blink?'on':'';
-    $('indR').className=S.indicator===1&&blink?'on':'';
-    $('camModeLabel').textContent=S.camMode==='first'?'第一人稱 V':'第三人稱 V';
-    if(S.camMode==='third')
-      camYaw=THREE.MathUtils.lerp(camYaw,g.rotation.y+Math.PI,1-Math.pow(.12,dt));
+    playerSpeed=updateVehicle(dt,ix,iz,t);
   } else {
     $('speedo').classList.add('hidden');
     $('driveHud').classList.add('hidden');
     $('driveTouch').classList.add('hidden');
+    $('cockpitHud').classList.add('hidden');
+    engineSound(false);
     vehicles.forEach(v=>{ v.cockpit.visible=false; });
     if(inputLen>.08&&!S.fishing){
-      const run=keys['shift']?1.65:1;
-      const speed=4.6*run*inputLen;
+      const wantRun=keys['shift']&&S.stamina>2;
+      if(wantRun){
+        S.stamina=clamp(S.stamina-dt*(11-S.fitness*.05),0,staminaMax());
+        S.thirst=clamp(S.thirst-dt*.05,0,100);
+        S.hygiene=clamp(S.hygiene-dt*.035,0,100);
+      }
+      const run=wantRun?1.65:1;
+      const needSlow=(S.energy<20?.78:1)*(S.thirst<20?.86:1)
+        *(S.toiletNeed<18?.82:1)*(S.hygiene<18?.94:1);
+      const speed=4.6*(1+S.fitness*.0018)*run*needSlow*injurySpeedFactor()*inputLen;
       const moveAng=Math.atan2(ix,-iz)+camYaw+Math.PI;
       // move relative to camera
       const fwd=new THREE.Vector3(-Math.sin(camYaw),0,-Math.cos(camYaw));
@@ -3002,7 +4672,20 @@ function update(dt){
     const dC=Math.hypot(player.position.x,player.position.z);
     if(dC>WORLD_R) player.position.multiplyScalar(WORLD_R/dC);
     // wading slows you
+    const prevY=player.position.y;
     player.position.y=groundH(player.position.x,player.position.z);
+    const fallDrop=prevY-player.position.y;
+    if(fallDrop>3.2&&playerSpeed>1&&performance.now()>(player._fallCd||0)){
+      player._fallCd=performance.now()+4000;
+      hurtPlayer(clamp((fallDrop-2.5)*4,4,26),'摔下來了',
+        fallDrop>5?'fracture':'bleeding',.5);
+    }
+    // standing in the campfire burns
+    if(Math.hypot(player.position.x-campfirePos.x,player.position.z-campfirePos.z)<1.1){
+      player._burnTimer=(player._burnTimer||0)+dt;
+      if(player._burnTimer>1.6){ player._burnTimer=0;
+        hurtPlayer(6,'站在營火裡燙傷了','burn',.65); }
+    } else player._burnTimer=0;
   }
   animatePerson(player,playerSpeed,dt,performance.now()<aimingUntil);
 
@@ -3011,11 +4694,11 @@ function update(dt){
   if(partner.visible&&S.vehicle){
     // partner rides along: car passenger seat / motorcycle pillion
     const v=S.vehicle,g=v.group;
-    const seatOff=v.kind==='truck'?[.58,2.45]:v.kind==='car'?[.48,.1]:[0,-.72];
+    const seatOff=v.kind==='truck'?[.58,2.45]:v.kind==='car'?[.48,.1]:v.kind==='boat'?[.85,-.6]:v.kind==='plane'?[.42,1.2]:[0,-.72];
     const side=new THREE.Vector3(seatOff[0],0,seatOff[1])
       .applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y);
     partner.position.copy(g.position).add(side);
-    partner.position.y=g.position.y+(v.kind==='truck'?.78:v.kind==='car'?-.28:.62);
+    partner.position.y=g.position.y+(v.kind==='truck'?.78:v.kind==='car'?-.28:v.kind==='boat'?1.75:v.kind==='plane'?.75:.62);
     partner.rotation.y=g.rotation.y;
     partner.userData.legL.rotation.x=-1.25; partner.userData.legR.rotation.x=-1.25;
     partner.userData.armL.rotation.x=-.5; partner.userData.armR.rotation.x=-.5;
@@ -3044,6 +4727,16 @@ function update(dt){
         groundH(av.position.x,av.position.z),av.position.z);
       av.userData.vehicleGroup.rotation.y=av.rotation.y;
     }
+    if(av.userData.vehicleGroup){
+      if(!av.userData.smokeSprite){
+        const sp=new THREE.Sprite(new THREE.SpriteMaterial({color:0x666c74,transparent:true,opacity:.55,depthWrite:false}));
+        sp.scale.set(2.6,2.6,1); scene.add(sp); av.userData.smokeSprite=sp;
+      }
+      const sp=av.userData.smokeSprite;
+      sp.visible=!!av.userData.vehSmoke;
+      if(sp.visible){ sp.position.copy(av.userData.vehicleGroup.position);
+        sp.position.y+=3.2+Math.sin(t*3)*.3; }
+    }
     animatePerson(av,av.userData.netSpeed||0,dt,false); });
   // random loot sparkle/bob
   for(const loot of loots){
@@ -3058,10 +4751,43 @@ function update(dt){
     if(a.hp<=0) continue;
     a.timer-=dt;
     const dP=dist2D(a.group.position,player.position);
-    if(a.state!=='flee'&&dP<(a.kind==='deer'?11:7)){ a.state='flee'; a.timer=rand(1.6,2.8);
-      a.dir=Math.atan2(a.group.position.x-player.position.x,a.group.position.z-player.position.z)+rand(-.5,.5); }
-    if(a.timer<=0){ a.state=Math.random()<.55?'graze':'walk'; a.timer=rand(2.5,6); a.dir=rand(0,6.28); }
-    const targetSpeed=a.state==='flee'?(a.kind==='rabbit'?6.8:8.6):a.state==='walk'?1.5:0;
+    a.attackCd=Math.max(0,(a.attackCd||0)-dt);
+    const aggressive=['boar','wolf','bear'].includes(a.kind);
+    const aggroR=a.kind==='bear'?13:a.kind==='wolf'?16:9;
+    if(!S.vehicle&&aggressive&&a.hp>2&&dP<aggroR&&a.state!=='attack'){
+      a.state='attack'; a.timer=7;
+      if(!a.warned){ a.warned=true;
+        toast(a.kind==='boar'?'🐗 野豬盯著你，快跑開或拿武器！'
+          :a.kind==='wolf'?'🐺 狼靠近了，牠會攻擊！跑開或反擊':'🐻 熊在附近，別靠近，牠很危險！',4200);
+        beep(300,.3,'square',.07); }
+    }
+    if(a.state==='attack'){
+      if(S.vehicle||dP>aggroR+16||a.hp<=2){ a.state='flee'; a.timer=3; a.warned=false; }
+      else {
+        a.dir=Math.atan2(player.position.x-a.group.position.x,player.position.z-a.group.position.z);
+        a.timer=Math.max(a.timer,1.2);
+        if(dP<1.9&&a.attackCd<=0){
+          a.attackCd=1.6;
+          const dmg=a.kind==='bear'?17:a.kind==='wolf'?11:9;
+          hurtPlayer(dmg,a.kind==='boar'?'野豬衝撞你':a.kind==='wolf'?'狼咬了你':'熊拍了你',
+            'bleeding',a.kind==='bear'?.55:.4);
+          // knockback away from the animal
+          const kx=player.position.x-a.group.position.x,kz=player.position.z-a.group.position.z;
+          const kd=Math.hypot(kx,kz)||1;
+          player.position.x+=kx/kd*1.6; player.position.z+=kz/kd*1.6;
+        }
+      }
+    }
+    if(a.kind==='deer'&&!S.vehicle&&dP<2.2&&a.attackCd<=0){
+      a.attackCd=2.2; a.state='flee'; a.timer=2.5;
+      hurtPlayer(5,'鹿受驚踢了你','bleeding',.22);
+    }
+    if(a.state!=='flee'&&a.state!=='attack'&&dP<(a.kind==='deer'?11:7)){
+      if(!aggressive){ a.state='flee'; a.timer=rand(1.6,2.8);
+        a.dir=Math.atan2(a.group.position.x-player.position.x,a.group.position.z-player.position.z)+rand(-.5,.5); } }
+    if(a.timer<=0){ a.state=Math.random()<.55?'graze':'walk'; a.timer=rand(2.5,6); a.dir=rand(0,6.28); a.warned=false; }
+    const targetSpeed=a.state==='attack'?(a.kind==='bear'?6.2:a.kind==='wolf'?7.6:7.2)
+      :a.state==='flee'?(a.kind==='rabbit'?6.8:8.6):a.state==='walk'?1.5:0;
     a.speed=THREE.MathUtils.lerp(a.speed,targetSpeed,dt*2.2);
     if(a.speed>.05){
       a.group.position.x+=Math.sin(a.dir)*a.speed*dt;
@@ -3139,8 +4865,8 @@ function update(dt){
   } else {
     if(!S.vehicle) player.visible=true;
     const focus=S.vehicle?S.vehicle.group.position:player.position;
-    const camTarget=new THREE.Vector3(focus.x,focus.y+(S.vehicle?.kind==='truck'?2.6:1.9),focus.z);
-    const dist=S.vehicle?camDist+(S.vehicle.kind==='truck'?6.5:3.5):camDist;
+    const camTarget=new THREE.Vector3(focus.x,focus.y+(S.vehicle?.kind==='truck'?2.6:S.vehicle?.kind==='boat'?3.2:1.9),focus.z);
+    const dist=S.vehicle?camDist+(S.vehicle.kind==='truck'?6.5:S.vehicle.kind==='boat'?11:S.vehicle.kind==='plane'?8:3.5):camDist;
     const desired=new THREE.Vector3(
       focus.x+Math.sin(camYaw)*Math.cos(camPitch)*dist,
       focus.y+1.9+Math.sin(camPitch)*dist,
@@ -3151,14 +4877,14 @@ function update(dt){
   }
 
   applySky();
-  if(S.started&&(t*10|0)!==((t-dt)*10|0)){ refreshHUD(); drawMinimap(); }
+  if(S.started&&(t*10|0)!==((t-dt)*10|0)){ refreshHUD(); drawMinimap(); updateNav(); }
 
   // ---- net sync ~8Hz ----
   if(S.started&&performance.now()-lastNetSend>125){
     lastNetSend=performance.now();
     netSend({type:'state',x:+player.position.x.toFixed(2),y:+player.position.y.toFixed(2),
       z:+player.position.z.toFixed(2),rot:+player.rotation.y.toFixed(3),speed:+playerSpeed.toFixed(2),
-      outfit:S.outfit,weapon:S.weapon,...vehicleNetFields()});
+      outfit:S.outfit,weapon:S.weapon,bodyIcon:bodyIcon(),fitness:Math.round(S.fitness),...vehicleNetFields()});
   }
   saveTimer+=dt; if(saveTimer>9){ saveTimer=0; if(S.started){ save(); refreshGardenVisuals(); } }
 }
@@ -3373,9 +5099,12 @@ $('startBtn').onclick=()=>{
   if(!S.tutorialDone) startTutorial();
   beep(660,.15,'triangle',.07); setTimeout(()=>beep(880,.18,'triangle',.07),160);
 };
-window.__dawnHome={S,player,partner,vehicles,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS,VEHICLE_MODELS,MOD_DEFS,PAINTS,CROPS,
+window.__dawnHome={S,player,partner,vehicles,bodyMood,staminaMax,drinkWater,workout,bodyIcon,BODY_FACILITIES,injure,treatInjury,die,recoverDropBag,NAV,setDestination,cancelNavigation,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS,VEHICLE_MODELS,MOD_DEFS,PAINTS,CROPS,
   openGarage,garageRender,openGarden,gardenRender,loots,spawnLoot,pickupLoot,nearestLoot,
   cropStage,refreshGardenVisuals,gardenPlotCount,PARKING_POS,GARDEN_POS,modsFor,
-  rebuildVehicle,refreshAllVehicles,vehicleStorageCapacity};
+  rebuildVehicle,refreshAllVehicles,vehicleStorageCapacity,
+  NAV,navPois,setDestination,cancelNavigation,updateNav,planRoute,drawNavScreen,drawCluster,
+  healthForVehicle,healthForModel,warningLightsFor,damageVehicle,openRepair,repairRender,
+  toggleEngine,VEHICLE_PARTS,SEA,DOCK_POS,HANGAR_POS,RUNWAY,waterAt};
 refreshHUD();
 loop();

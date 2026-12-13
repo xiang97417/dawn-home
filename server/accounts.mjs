@@ -21,18 +21,39 @@ import { promisify } from 'node:util';
 
 const scryptAsync = promisify(scrypt);
 const USERNAME_RE = /^[\p{L}\p{N}_-]{3,24}$/u;
-const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp', 'gardenBed', 'fence']);
-const INV_KEYS = ['wood', 'stone', 'iron', 'ammo', 'fish', 'meat', 'grilledFish', 'stew', 'berry', 'hide', 'seed', 'part', 'tomato', 'cabbage', 'carrot', 'corn', 'pumpkin', 'vegSoup', 'grilledCorn', 'pumpkinStew'];
+const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp', 'gardenBed', 'fence', 'toilet', 'shower', 'sink', 'treadmill', 'benchPress', 'dumbbells']);
+const INV_KEYS = ['wood', 'stone', 'iron', 'ammo', 'fish', 'meat', 'grilledFish', 'stew', 'berry', 'hide', 'seed', 'part', 'repairKit', 'waterBottle', 'bandage', 'splint', 'medicine', 'tomato', 'cabbage', 'carrot', 'corn', 'pumpkin', 'vegSoup', 'grilledCorn', 'pumpkinStew'];
 const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const ITEM_STACKS = { wood:50, stone:50, iron:50, hide:20, ammo:100,
-  fish:20, meat:20, berry:20, grilledFish:20, stew:20, seed:50, part:50,
+  fish:20, meat:20, berry:20, grilledFish:20, stew:20, seed:50, part:50, repairKit:10, waterBottle:10, bandage:10, splint:5, medicine:10,
   tomato:20, cabbage:20, carrot:20, corn:20, pumpkin:20,
   vegSoup:20, grilledCorn:20, pumpkinStew:20 };
 // Base slots moto40<car100<truck240, + up to 100 from storage mods.
-const VEHICLE_STORAGE_SLOTS = { moto:140, car:200, truck:340 };
+const VEHICLE_STORAGE_SLOTS = { moto:140, car:200, truck:340, boat:280, plane:160 };
 const VEHICLE_MODELS = { car:['hatch','sedan','suv','pickup','sports','van'],
-  moto:['scooter','street','cruiser','dirt'], truck:['box','flatbed','tanker','dump'] };
+  moto:['scooter','street','cruiser','dirt'], truck:['box','flatbed','tanker','dump'],
+  boat:['yacht','sailboat','fishingBoat'], plane:['cessna','seaplane','biplane'] };
+const VEHICLE_PARTS = ['engine','oil','coolant','tires','brakes','battery','body'];
+export function cleanVehicleHealth(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const id of VEHICLE_MODEL_IDS) {
+      const h = raw[id];
+      if (!h || typeof h !== 'object') continue;
+      const entry = {};
+      for (const part of VEHICLE_PARTS)
+        entry[part] = clampNum(h[part], 0, 100, 0);
+      if (VEHICLE_PARTS.every((part) => entry[part] === 0))
+        for (const part of VEHICLE_PARTS) entry[part] = 100;
+      entry.odometer = clampNum(h.odometer, 0, 999999, 0);
+      entry.trip = clampNum(h.trip, 0, 99999, 0);
+      entry.fuelLeak = !!h.fuelLeak;
+      out[id] = entry;
+    }
+  }
+  return out;
+}
 const VEHICLE_MODEL_IDS = new Set(Object.values(VEHICLE_MODELS).flat());
 const PAINTS = new Set([0xc23b3b,0x2e6fb7,0x3e7d5a,0xd97706,0x8e2a5c,0xf2f0ea,0x23262e,0xffd166,0x37b6a2,0xff8fab,0x7a4fa3,0x8a5f33]);
 const CROP_IDS = new Set(['tomato','cabbage','carrot','corn','pumpkin']);
@@ -68,7 +89,7 @@ export function cleanGarden(raw) {
 }
 const MAX_BODY = 262_144; // saves with 500 builds fit comfortably
 const SESSION_TTL_MS = 180 * 24 * 3600_000; // stay logged in ~6 months
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 const clampNum = (v, lo, hi, dflt) => {
   const n = Number(v);
@@ -104,13 +125,27 @@ function cleanItemCounts(raw, slotCap) {
   return out;
 }
 export function cleanVehicleStorage(raw) {
-  const out = { moto: {}, car: {}, truck: {} };
+  const out = { moto: {}, car: {}, truck: {}, boat: {}, plane: {} };
   for (const kind of Object.keys(out))
     out[kind] = cleanItemCounts(raw?.[kind], VEHICLE_STORAGE_SLOTS[kind]);
   return out;
 }
 
 // Validate + normalise a client save. Returns null when unusable.
+function cleanDropBag(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const expiresAt = Number(raw.expiresAt) || 0;
+  if (expiresAt < Date.now()) return null;
+  const items = {};
+  for (const k of INV_KEYS) {
+    const v = Math.max(0, Math.min(9999, Math.floor(Number(raw.items?.[k]) || 0)));
+    if (v > 0) items[k] = v;
+  }
+  if (!Object.keys(items).length) return null;
+  return { x: clampNum(raw.x, -400, 400, 0), z: clampNum(raw.z, -400, 400, 0),
+    items, expiresAt: Math.min(expiresAt, Date.now() + 3600_000),
+    owner: String(raw.owner || '').slice(0, 24) };
+}
 export function cleanSave(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const version = Math.floor(clampNum(raw.version, 1, 999, 0));
@@ -138,6 +173,16 @@ export function cleanSave(raw) {
     inv,
     hp: clampNum(raw.hp, 0, 100, 100),
     hunger: clampNum(raw.hunger, 0, 100, 100),
+    thirst: clampNum(raw.thirst, 0, 100, 100),
+    toiletNeed: clampNum(raw.toiletNeed, 0, 100, 100),
+    hygiene: clampNum(raw.hygiene, 0, 100, 100),
+    energy: clampNum(raw.energy, 0, 100, 100),
+    fitness: clampNum(raw.fitness, 0, 100, 0),
+    injuries: {
+      bleeding: clampNum(raw.injuries?.bleeding, 0, 3, 0),
+      fracture: clampNum(raw.injuries?.fracture, 0, 3, 0),
+      burn: clampNum(raw.injuries?.burn, 0, 3, 0) },
+    dropBag: cleanDropBag(raw.dropBag),
     day: Math.floor(clampNum(raw.day, 1, 999_999, 1)),
     time: clampNum(raw.time, 0, 24, 8),
     weapon: raw.weapon === 'gun' ? 'rifle'
@@ -154,10 +199,11 @@ export function cleanSave(raw) {
     tutorialDone: !!raw.tutorialDone,
     vehicleSel: Object.fromEntries(Object.entries(VEHICLE_MODELS).map(([kind, ids]) =>
       [kind, ids.includes(raw.vehicleSel?.[kind]) ? raw.vehicleSel[kind] : ids[0]])),
-    ownedVehicles: [...new Set(['hatch', 'scooter', 'box',
+    ownedVehicles: [...new Set(['hatch', 'scooter', 'box', 'yacht', 'cessna',
       ...(Array.isArray(raw.ownedVehicles)
         ? raw.ownedVehicles.filter((id) => VEHICLE_MODEL_IDS.has(id)) : [])])],
     vehicleMods: cleanVehicleMods(raw.vehicleMods),
+    vehicleHealth: cleanVehicleHealth(raw.vehicleHealth),
     garden: cleanGarden(raw.garden),
     builds,
     pos: {

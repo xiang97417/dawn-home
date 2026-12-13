@@ -148,3 +148,52 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
 .paintBtn{width:38px;height:38px;border-radius:12px;border:2px solid rgba(255,255,255,.35);cursor:pointer}
 .paintBtn.sel{border-color:#ffd98a;box-shadow:0 0 0 3px rgba(255,217,138,.45)}
 #gardenList .bagActions{margin-top:7px}
+
+/* ---- 導航 + 擬真儀表板 + 故障燈 ---- */
+#navHud{position:absolute;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);display:flex;align-items:center;gap:14px;background:rgba(5,28,48,.88);border:2px solid rgba(95,242,192,.75);border-radius:20px;padding:10px 14px;pointer-events:auto;box-shadow:0 14px 42px rgba(0,0,0,.5);max-width:94vw;z-index:8}
+#navArrow{font-size:46px;line-height:1;filter:drop-shadow(0 3px 8px #000)}
+#navInstruction{font-size:24px;font-weight:900;color:#fff;white-space:nowrap}
+#navSub{font-size:15px;color:#bfeaff;margin-top:2px;white-space:nowrap}
+#navCancel{border:none;border-radius:50%;width:38px;height:38px;background:rgba(255,255,255,.16);color:#fff;font-size:18px;cursor:pointer}
+#cockpitHud{position:absolute;left:50%;bottom:max(8px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:12px;align-items:flex-end;pointer-events:none;z-index:7;max-width:99vw}
+#inCarNav{display:none;background:linear-gradient(180deg,#20262f,#0c1016);border:3px solid #39424f;border-radius:22px;padding:9px;box-shadow:0 18px 50px rgba(0,0,0,.65);pointer-events:auto}
+#cockpitHud.first #inCarNav{display:block}
+.cockpitTitle{font-size:17px;font-weight:900;color:#bfeaff;text-align:center;margin-bottom:5px;letter-spacing:2px}
+#navScreen{width:min(430px,44vw);height:auto;border-radius:14px;background:#17351f;display:block}
+#navScreenText{font-size:19px;font-weight:900;color:#fff;text-align:center;padding:7px 4px 2px;line-height:1.35}
+#clusterBox{background:linear-gradient(180deg,rgba(24,29,38,.94),rgba(8,11,16,.96));border:3px solid #39424f;border-radius:24px;padding:8px 10px 9px;box-shadow:0 18px 50px rgba(0,0,0,.65);pointer-events:auto}
+#clusterCanvas{width:min(560px,58vw);height:auto;display:block}
+#cockpitHud.first #clusterCanvas{width:min(520px,46vw)}
+#warningLights{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;min-height:30px;margin-top:3px}
+.warnLight{font-size:14px;font-weight:900;border-radius:9px;padding:4px 8px;background:#3a2b12;color:#ffd166;border:1px solid #a8731a}
+.warnLight.red{background:#4a1414;color:#ff9d9d;border-color:#c23b3b;animation:warnBlink 1s infinite}
+.warnLight.ok{background:#123324;color:#7dffb0;border-color:#2e7d5a}
+@keyframes warnBlink{50%{filter:brightness(1.65)}}
+#cockpitBtns{display:flex;gap:7px;justify-content:center;margin-top:6px}
+#cockpitBtns button{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.13);color:#fff;border-radius:11px;padding:8px 12px;font-size:14px;font-weight:800;cursor:pointer}
+#cockpitBtns button.on{background:rgba(80,200,140,.85);color:#06301c}
+#navPoiList{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin:10px 0 4px}
+#navPoiList button{border:1.5px solid rgba(95,242,192,.65);background:rgba(20,70,60,.85);color:#eafff5;border-radius:99px;padding:9px 14px;font-size:15px;font-weight:800;cursor:pointer}
+#navPoiList button.sel{background:linear-gradient(90deg,#19b98a,#5ff2c0);color:#043324}
+#navPoiList button.cancel{border-color:rgba(255,157,157,.7);background:rgba(90,30,30,.85)}
+#navMapStatus{font-size:15px;color:#bfeaff;min-height:22px;margin:5px 0}
+#bigMap{cursor:crosshair;touch-action:none}
+.healthBar{height:12px;background:rgba(255,255,255,.16);border-radius:99px;overflow:hidden;margin-top:5px}
+.healthBar>div{height:100%;border-radius:99px;background:linear-gradient(90deg,#ff5f6d,#ffd200,#5ff2c0);background-size:260px 100%}
+@media(max-width:900px){
+  #cockpitHud{gap:7px;bottom:104px}
+  #navScreen{width:42vw} #navScreenText{font-size:15px}
+  #clusterCanvas{width:54vw} #cockpitHud.first #clusterCanvas{width:50vw}
+  #navInstruction{font-size:19px} #navArrow{font-size:36px} #navSub{font-size:13px}
+  #driveHud{display:none!important} #speedo{display:none!important}
+}
+@media(pointer:coarse){#cockpitHud{bottom:118px}}
+
+.bar.thirst>div{background:linear-gradient(90deg,#2e9bff,#7fe7ff)}
+.bar.toilet>div{background:linear-gradient(90deg,#b98a58,#ffd98a)}
+.bar.hygiene>div{background:linear-gradient(90deg,#37b6a2,#b6ffb0)}
+.bar.energy>div{background:linear-gradient(90deg,#7a4fa3,#ff8fab)}
+.bar.stamina>div{background:linear-gradient(90deg,#2e9e5b,#c6ff7a)}
+#bodyStatus{font-size:13px;color:#ffe9b8;margin-top:5px;font-weight:700}
+#statusCard{min-width:238px}
+@media(max-width:640px){#statusCard{transform:scale(.82);transform-origin:top left}}

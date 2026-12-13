@@ -95,13 +95,17 @@ try {
   const token = login.json.token;
   let sv = await api('/api/save', { token });
   check('no cloud save yet', sv.status === 200 && sv.json.save === null);
-  const saveV2 = { version: 5, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
-    inv: { wood: 30, stone: 9, iron: 7, ammo: 48, fish: 2, meat: 1, grilledFish: 1, stew: 0, berry: 4, hide: 1, seed: 9, part: 4, tomato: 3, pumpkin: 1, vegSoup: 2 },
-    hp: 88, hunger: 66, day: 3, time: 14.5, weapon: 'sniper',
+  const saveV2 = { version: 6, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
+    inv: { wood: 30, stone: 9, iron: 7, ammo: 48, fish: 2, meat: 1, grilledFish: 1, stew: 0, berry: 4, hide: 1, seed: 9, part: 4, repairKit: 2, waterBottle: 3, bandage: 4, splint: 1, medicine: 2, tomato: 3, pumpkin: 1, vegSoup: 2 },
+    hp: 88, hunger: 66, thirst: 41, toiletNeed: 130, hygiene: 57, energy: 23, fitness: 88, injuries: { bleeding: 2, fracture: 9, burn: 1 }, dropBag: { x: 10, z: -5, items: { wood: 12, bandage: 2, bogus: 5 }, expiresAt: Date.now() + 1800_000, owner: '云卿' }, day: 3, time: 14.5, weapon: 'sniper',
     weapons: ['bow', 'pistol', 'sniper', 'bogus-gun'], outfit: 'hanfu', camMode: 'first', fuel: 63,
     backpackTier: 2, tutorialDone: true,
-    vehicleSel: { car: 'sports', moto: 'bogus', truck: 'tanker' },
-    ownedVehicles: ['sports', 'tanker', 'bogus-car'],
+    vehicleSel: { car: 'sports', moto: 'bogus', truck: 'tanker', boat: 'sailboat', plane: 'seaplane' },
+    ownedVehicles: ['sports', 'tanker', 'sailboat', 'seaplane', 'bogus-car'],
+    vehicleHealth: { sports: { engine: 42, oil: 18, coolant: 130, tires: 12, brakes: 55,
+        battery: 8, body: 61, odometer: 1234.5, trip: 56, fuelLeak: true, hack: 1 },
+      yacht: { engine: 0, oil: 0, coolant: 0, tires: 0, brakes: 0, battery: 0, body: 0 },
+      'bogus-car': { engine: 1 } },
     vehicleMods: { sports: { paint: 0xffd166, spoiler: true, engine: 9, storage: 2, hack: true },
       'bogus-car': { engine: 3 } },
     garden: { expanded: 2, fence: true, plots: [
@@ -111,16 +115,16 @@ try {
       moto: { wood: 99999, bogus: 5, weapon_pistol: 2 }, // 140 slots (40+storage mods): wood capped 7000
       car: { fish: 25, weapon_rifle: 1 },
       truck: { iron: 120, stew: 3, weapon_bow: 1, weapon_sniper: 1 },
-      plane: { wood: 999 },
+      boat: { fish: 40, repairKit: 3 }, plane: { wood: 999 },
     },
-    builds: [{ type: 'floor', x: 1.5, z: 3, rot: 0 }, { type: 'wall', x: 1.5, z: 4.5, rot: 0 },
+    builds: [{ type: 'floor', x: 1.5, z: 3, rot: 0 }, { type: 'wall', x: 1.5, z: 4.5, rot: 0 }, { type: 'toilet', x: 3, z: 3, rot: 0 }, { type: 'treadmill', x: 4.5, z: 3, rot: 0 },
       { type: 'bogus', x: 0, z: 0, rot: 0 }, { type: 'floor', x: 1.5, z: 3, rot: 0 }],
     pos: { x: 5, z: -2 } };
   sv = await api('/api/save', { method: 'PUT', token, body: { save: saveV2 } });
   check('cloud save PUT revision 1', sv.status === 200 && sv.json.revision === 1, JSON.stringify(sv.json));
   sv = await api('/api/save', { token });
   check('cloud save GET roundtrip (invalid/dup builds cleaned)',
-    sv.json.save?.builds.length === 2 && sv.json.save.inv.wood === 30
+    sv.json.save?.builds.length === 4 && sv.json.save.inv.wood === 30
     && sv.json.save.name === '云卿' && sv.json.save.day === 3);
   check('cloud save keeps iron/ammo/weapons/outfit (bogus weapon dropped)',
     sv.json.save.inv.iron === 7 && sv.json.save.inv.ammo === 48
@@ -138,9 +142,11 @@ try {
     && sv.json.save.vehicleStorage.truck.iron === 120
     && sv.json.save.vehicleStorage.truck.weapon_sniper === 1
     && !('weapon_bow' in sv.json.save.vehicleStorage.truck)
-    && !('plane' in sv.json.save.vehicleStorage),
+    && sv.json.save.vehicleStorage.boat.fish === 40
+    && sv.json.save.vehicleStorage.boat.repairKit === 3
+    && sv.json.save.vehicleStorage.plane.wood === 999,
     JSON.stringify(sv.json.save.vehicleStorage));
-  check('cloud save v5: vehicle selection/owned/mods/garden validated',
+  check('cloud save v6: vehicle selection/owned/mods/garden/health validated',
     sv.json.save.vehicleSel.car === 'sports' && sv.json.save.vehicleSel.moto === 'scooter'
     && sv.json.save.vehicleSel.truck === 'tanker'
     && sv.json.save.ownedVehicles.includes('sports')
@@ -154,7 +160,25 @@ try {
     && sv.json.save.garden.plots[1].crop === null
     && sv.json.save.garden.plots[2].crop === 'pumpkin'
     && sv.json.save.inv.seed === 9 && sv.json.save.inv.part === 4
-    && sv.json.save.inv.tomato === 3,
+    && sv.json.save.inv.tomato === 3
+    && sv.json.save.inv.repairKit === 2
+    && sv.json.save.inv.waterBottle === 3
+    && sv.json.save.thirst === 41 && sv.json.save.toiletNeed === 100
+    && sv.json.save.hygiene === 57 && sv.json.save.energy === 23
+    && sv.json.save.fitness === 88
+    && sv.json.save.injuries.bleeding === 2 && sv.json.save.injuries.fracture === 3
+    && sv.json.save.inv.bandage === 4 && sv.json.save.inv.splint === 1
+    && sv.json.save.dropBag.items.wood === 12 && !('bogus' in sv.json.save.dropBag.items)
+    && sv.json.save.vehicleSel.boat === 'sailboat'
+    && sv.json.save.vehicleSel.plane === 'seaplane'
+    && sv.json.save.ownedVehicles.includes('yacht')
+    && sv.json.save.ownedVehicles.includes('cessna')
+    && sv.json.save.vehicleHealth.sports.engine === 42
+    && sv.json.save.vehicleHealth.sports.coolant === 100
+    && sv.json.save.vehicleHealth.sports.fuelLeak === true
+    && sv.json.save.vehicleHealth.sports.odometer === 1234.5
+    && sv.json.save.vehicleHealth.yacht.engine === 100
+    && !('bogus-car' in sv.json.save.vehicleHealth),
     JSON.stringify(sv.json.save.vehicleSel));
   const stale = { ...saveV2, updatedAt: 1_600_000_000_000, inv: { ...saveV2.inv, wood: 1 } };
   sv = await api('/api/save', { method: 'PUT', token, body: { save: stale } });
@@ -274,7 +298,26 @@ try {
   check('oversize body 413', big.status === 413);
   const clamped = await post('HOME417', { from: 'playerA1', name: '云卿', type: 'state', x: 9999, y: 0, z: 0, rot: 0, speed: 999 });
   const st2 = await b.waitFor((m) => m.type === 'state' && m.x === 290);
-  check('out-of-range state clamped', clamped.status === 200 && !!st2 && st2.speed === 45);
+  check('out-of-range state clamped', clamped.status === 200 && !!st2 && st2.speed === 80);
+
+  // boat / plane state + smoke sync
+  await post('HOME417', { from: 'playerA1', name: '云卿', type: 'state', x: 210, y: 1, z: 52,
+    rot: 1.2, speed: 9, veh: 'boat', vehModel: 'yacht', vehMods: { paint: 0x2e6fb7 },
+    vehSmoke: true, vehHazard: true });
+  const boatSt = await a.waitFor((m) => m.type === 'state' && m.veh === 'boat').catch(() => null);
+  // (A does not receive own state; use snapshot via new joiner instead)
+  const f = sseClient('HOME417', 'playerF6', '小芬');
+  await f.ready;
+  const snapF = await f.waitFor((m) => m.type === 'snapshot');
+  check('snapshot has yacht + smoke/hazard for partner',
+    snapF?.players?.some((pl) => pl.veh === 'boat' && pl.vehModel === 'yacht'
+      && pl.vehSmoke === true && pl.vehHazard === true));
+  await post('HOME417', { from: 'playerA1', name: '云卿', type: 'state', x: -30, y: 90, z: 216,
+    rot: 1.57, speed: 55, veh: 'plane', vehModel: 'cessna', vehMods: {} });
+  const planeSt = await f.waitFor((m) => m.type === 'state' && m.veh === 'plane');
+  check('partner receives plane state at altitude',
+    !!planeSt && planeSt.vehModel === 'cessna' && planeSt.y === 90 && planeSt.speed === 55);
+  f.close();
 
   // leave via POST, then disconnect leave
   await post('HOME417', { from: 'playerB2', name: '莛芸', type: 'leave' });

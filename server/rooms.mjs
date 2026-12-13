@@ -9,8 +9,8 @@
 
 const ROOM_CODE = /^[A-Za-z0-9_-]{3,16}$/;
 const PLAYER_ID = /^[A-Za-z0-9_-]{4,32}$/;
-const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp', 'gardenBed', 'fence']);
-const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'storage', 'garden', 'loot', 'leave']);
+const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp', 'gardenBed', 'fence', 'toilet', 'shower', 'sink', 'treadmill', 'benchPress', 'dumbbells']);
+const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'storage', 'garden', 'loot', 'leave', 'dropbag', 'claimbag']);
 const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const WORLD_LIM = 290; // 大地圖 radius 258 + margin
@@ -19,12 +19,13 @@ const MAX_PLAYERS = 8;
 const MAX_BUILDS = 500;
 const MAX_BODY = 16_384;
 const ITEM_STACKS = { wood:50, stone:50, iron:50, hide:20, ammo:100,
-  fish:20, meat:20, berry:20, grilledFish:20, stew:20, seed:50, part:50,
+  fish:20, meat:20, berry:20, grilledFish:20, stew:20, seed:50, part:50, repairKit:10, waterBottle:10, bandage:10, splint:5, medicine:10,
   tomato:20, cabbage:20, carrot:20, corn:20, pumpkin:20,
   vegSoup:20, grilledCorn:20, pumpkinStew:20 };
-const VEHICLE_STORAGE_SLOTS = { moto:140, car:200, truck:340 }; // base 40<100<240 + storage mods
+const VEHICLE_STORAGE_SLOTS = { moto:140, car:200, truck:340, boat:280, plane:160 }; // base + storage mods
 const VEHICLE_MODELS = { car:['hatch','sedan','suv','pickup','sports','van'],
-  moto:['scooter','street','cruiser','dirt'], truck:['box','flatbed','tanker','dump'] };
+  moto:['scooter','street','cruiser','dirt'], truck:['box','flatbed','tanker','dump'],
+  boat:['yacht','sailboat','fishingBoat'], plane:['cessna','seaplane','biplane'] };
 const PAINTS = new Set([0xc23b3b,0x2e6fb7,0x3e7d5a,0xd97706,0x8e2a5c,0xf2f0ea,0x23262e,0xffd166,0x37b6a2,0xff8fab,0x7a4fa3,0x8a5f33]);
 const CROP_IDS = new Set(['tomato','cabbage','carrot','corn','pumpkin']);
 const LOOT_ID = /^[A-Za-z0-9_-]{6,64}$/;
@@ -70,7 +71,7 @@ const buildKey = (b) => `${b.piece}|${b.x}|${b.z}|${b.rot}`;
 
 // Shared vehicle trunk storage, validated + slot-capped per vehicle.
 function cleanVehicleStorage(raw) {
-  const out = { moto: {}, car: {}, truck: {} };
+  const out = { moto: {}, car: {}, truck: {}, boat: {}, plane: {} };
   for (const kind of Object.keys(out)) {
     const src = raw?.[kind];
     if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
@@ -121,7 +122,7 @@ export function createRooms({ now = () => Date.now() } = {}) {
       type: 'snapshot',
       players: [...room.players.values()]
         .filter((p) => p.id !== forId)
-        .map((p) => ({ from: p.id, name: p.name, x: p.x, y: p.y, z: p.z, rot: p.rot, speed: p.speed, outfit: p.outfit, weapon: p.weapon, veh: p.veh ?? null, vehModel: p.vehModel ?? null, vehMods: p.vehMods ?? null })),
+        .map((p) => ({ from: p.id, name: p.name, x: p.x, y: p.y, z: p.z, rot: p.rot, speed: p.speed, outfit: p.outfit, weapon: p.weapon, veh: p.veh ?? null, vehModel: p.vehModel ?? null, vehMods: p.vehMods ?? null, vehSmoke: !!p.vehSmoke, vehHazard: !!p.vehHazard, bodyIcon: p.bodyIcon ?? '😊', fitness: p.fitness ?? 0 })),
       builds: room.builds,
       vehicleStorage: room.vehicleStorage,
       garden: room.garden,
@@ -291,21 +292,42 @@ export function createRooms({ now = () => Date.now() } = {}) {
       room.players.delete(from);
       broadcast(room, { type: 'leave', from, name }, from);
     } else if (type === 'state') {
-      const x = clampNum(body.x, -WORLD_LIM, WORLD_LIM); const y = clampNum(body.y, -5, 80);
+      const x = clampNum(body.x, -WORLD_LIM, WORLD_LIM); const y = clampNum(body.y, -5, 220);
       const z = clampNum(body.z, -WORLD_LIM, WORLD_LIM); const rot = clampNum(body.rot, -7, 7);
-      const speed = clampNum(body.speed ?? 0, 0, 45);
+      const speed = clampNum(body.speed ?? 0, 0, 80);
       if ([x, y, z, rot, speed].some((v) => v === null)) {
         sendJson(res, 400, { error: 'invalid state' }); return true;
       }
       const outfit = OUTFIT_IDS.has(body.outfit) ? body.outfit : (player.outfit ?? 'tee');
       const weapon = WEAPON_IDS.has(body.weapon) ? body.weapon : (player.weapon ?? 'bow');
-      const veh = ['car', 'moto', 'truck'].includes(body.veh) ? body.veh : null;
+      const veh = ['car', 'moto', 'truck', 'boat', 'plane'].includes(body.veh) ? body.veh : null;
       const vehModel = veh && VEHICLE_MODELS[veh].includes(body.vehModel)
         ? body.vehModel : (veh ? VEHICLE_MODELS[veh][0] : null);
       const vehMods = veh ? cleanVehMods(body.vehMods) : null;
-      Object.assign(player, { x, y, z, rot, speed, outfit, weapon, veh, vehModel, vehMods });
+      const vehSmoke = !!body.vehSmoke, vehHazard = !!body.vehHazard;
+      const BODY_ICONS = new Set(['😊','😐','🤕','🥵','😖','😫','🥱','🤢','🩸','🦴','🔥']);
+      const bodyIcon = BODY_ICONS.has(body.bodyIcon) ? body.bodyIcon : '😊';
+      const fitness = Math.max(0, Math.min(100, Number(body.fitness) || 0));
+      Object.assign(player, { x, y, z, rot, speed, outfit, weapon, veh, vehModel, vehMods, vehSmoke, vehHazard, bodyIcon, fitness });
       broadcast(room, { type: 'state', from, name, x, y, z, rot, speed, outfit, weapon,
-        veh, vehModel, vehMods }, from);
+        veh, vehModel, vehMods, vehSmoke, vehHazard, bodyIcon, fitness }, from);
+    } else if (type === 'dropbag') {
+      const raw = body.bag ?? {};
+      const items = {};
+      for (const k of Object.keys(ITEM_STACKS)) {
+        const v = Math.max(0, Math.min(9999, Math.floor(Number(raw.items?.[k]) || 0)));
+        if (v > 0) items[k] = v;
+      }
+      const bag = { x: clampNum(raw.x, -WORLD_LIM, WORLD_LIM) ?? 0,
+        z: clampNum(raw.z, -WORLD_LIM, WORLD_LIM) ?? 0, items,
+        expiresAt: Math.min(Number(raw.expiresAt) || 0, Date.now() + 3600_000),
+        owner: name };
+      if (Object.keys(items).length && bag.expiresAt > Date.now())
+        broadcast(room, { type: 'dropbag', from, name, bag,
+          text: cleanText(body.text, 160) }, from);
+    } else if (type === 'claimbag') {
+      broadcast(room, { type: 'claimbag', from, name,
+        owner: cleanText(body.owner, 24), text: cleanText(body.text, 160) }, from);
     } else if (type === 'action') {
       const text = cleanText(body.text, 120);
       if (text) broadcast(room, { type: 'action', from, name, text }, from);
