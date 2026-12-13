@@ -262,6 +262,72 @@
 </div>
 
 <script src="config.js"></script>
+<script>
+// Boot guard: bind start/register/login IMMEDIATELY, before the big 3D
+// module loads. If WebGL/world-gen is slow or fails on a phone, buttons
+// must never be silently dead: auth works standalone, start queues and
+// auto-enters when the game is ready, errors are shown in plain text.
+window.__dawnBoot = { ready:false, pendingStart:false };
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  function msg(t, err){ var el=$('accountMsg'); if(el){ el.textContent=t; el.classList.toggle('err', !!err); } }
+  function origin(){
+    var raw = ((window.DAWN_HOME_CONFIG && window.DAWN_HOME_CONFIG.serverUrl) || '').trim().replace(/\/+$/,'');
+    if (/^https?:\/\/[^\s]+$/.test(raw)) return raw;
+    return /^https?:$/.test(location.protocol) ? '' : 'https://dawn-home.onrender.com';
+  }
+  function fetchTimeout(url, opts, ms){
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, ms) : null;
+    opts = opts || {}; if (ctrl) opts.signal = ctrl.signal;
+    return fetch(url, opts).finally(function(){ if (timer) clearTimeout(timer); });
+  }
+  async function bootAuth(kind){
+    if (window.__dawnAuth) return window.__dawnAuth(kind);
+    var username = $('accountUser').value.trim(), password = $('accountPass').value;
+    if (username.length < 3) return msg('帳號至少 3 個字', true);
+    if (password.length < 6) return msg('密碼至少 6 個字', true);
+    $('loginBtn').disabled = $('registerBtn').disabled = true;
+    try {
+      msg('連線伺服器中…（第一次喚醒可能要等約一分鐘）');
+      await fetchTimeout(origin() + '/health', {}, 70000).catch(function(){});
+      msg(kind === 'register' ? '註冊中…' : '登入中…');
+      var res = await fetchTimeout(origin() + '/api/auth/' + kind, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ username:username, password:password,
+          displayName: $('playerName').value.trim() || username })
+      }, 30000);
+      var data = await res.json().catch(function(){ return {}; });
+      if (!res.ok) throw new Error(data.error || ('伺服器錯誤 ' + res.status));
+      try { localStorage.setItem('dawn-home-auth-v1',
+        JSON.stringify({ token:data.token, user:data.user })); } catch(e){}
+      $('accountPass').value = '';
+      msg(kind === 'register' ? '🎉 註冊成功！按「進入家園」開始玩' : '🎉 登入成功！按「進入家園」開始玩');
+      if (window.__dawnOnBootAuth) window.__dawnOnBootAuth(data);
+    } catch(e) {
+      msg('⚠️ ' + (e && e.name === 'AbortError'
+        ? '伺服器回應太久，請檢查網路後再按一次；也可以先按「進入家園」訪客玩'
+        : ((e && e.message) || '連不上伺服器') + '；也可以先按「進入家園」訪客玩'), true);
+    } finally { $('loginBtn').disabled = $('registerBtn').disabled = false; }
+  }
+  $('registerBtn').onclick = function(){ bootAuth('register'); };
+  $('loginBtn').onclick = function(){ bootAuth('login'); };
+  $('startBtn').onclick = function(){
+    if (window.__dawnStartGame) return window.__dawnStartGame();
+    window.__dawnBoot.pendingStart = true;
+    $('startBtn').textContent = '載入家園中…請稍等';
+    msg('家園載入中，載入好會自動進入…');
+    setTimeout(function(){
+      if (!window.__dawnBoot.ready)
+        msg('⚠️ 載入比平常久，請等一下；若一直沒進去，關掉 App 重開再試', true);
+    }, 20000);
+  };
+  window.addEventListener('error', function(e){
+    if (!window.__dawnBoot.ready)
+      msg('⚠️ 載入出問題：' + (e.message || '未知錯誤') + '。請關掉重開，或更新到最新版', true);
+  });
+})();
+</script>
 <script type="module" src="game.js"></script>
 <script>
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

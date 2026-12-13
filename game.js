@@ -456,8 +456,10 @@ function applySaveData(sv){
 }
 
 // ---------- renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+let renderer;
+try { renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'}); }
+catch(e) { renderer = new THREE.WebGLRenderer({antialias:false, powerPreference:'low-power'}); }
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
 renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -472,7 +474,7 @@ const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, .1, 1100)
 const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x4a6b3a, .85); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe3b3, 2.4);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048,2048);
+sun.shadow.mapSize.set(1024,1024);
 sun.shadow.camera.left=-70; sun.shadow.camera.right=70; sun.shadow.camera.top=70; sun.shadow.camera.bottom=-70;
 sun.shadow.camera.far=320; sun.shadow.bias=-0.0006;
 scene.add(sun); scene.add(sun.target);
@@ -4946,11 +4948,20 @@ function updateAccountUI(){
   }
 }
 async function authFetch(path, options={}){
-  const res = await fetch(apiUrl(path), { ...options,
-    headers:{ 'Content-Type':'application/json',
-      ...(auth?{Authorization:`Bearer ${auth.token}`}:{}), ...(options.headers||{}) } });
-  const data = await res.json().catch(()=>({}));
-  return { res, data };
+  const ctrl = ('AbortController' in window) ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(()=>ctrl.abort(), 30000) : null;
+  try {
+    const res = await fetch(apiUrl(path), { ...options,
+      ...(ctrl?{signal:ctrl.signal}:{}),
+      headers:{ 'Content-Type':'application/json',
+        ...(auth?{Authorization:`Bearer ${auth.token}`}:{}), ...(options.headers||{}) } });
+    const data = await res.json().catch(()=>({}));
+    return { res, data };
+  } catch(e) {
+    if (e?.name === 'AbortError')
+      throw new Error('伺服器回應太久，請檢查網路後再試一次');
+    throw new Error('連不上伺服器，請檢查網路後再試一次');
+  } finally { if (timer) clearTimeout(timer); }
 }
 function scheduleCloudSave(urgent=false){
   if(!auth || !canCloud()) return;
@@ -5036,8 +5047,9 @@ async function doAuth(kind){
   if(username.length<3){ setAccountMsg('帳號至少 3 個字', true); return; }
   if(password.length<6){ setAccountMsg('密碼至少 6 個字', true); return; }
   $('loginBtn').disabled = $('registerBtn').disabled = true;
-  setAccountMsg(kind==='register'?'註冊中…（伺服器喚醒可能要等一下）':'登入中…（伺服器喚醒可能要等一下）');
+  setAccountMsg('連線伺服器中…（第一次喚醒可能要等約一分鐘）');
   try{
+    await Promise.race([fetch(apiUrl('/health')).catch(()=>{}), new Promise(r=>setTimeout(r,70000))]); // wake free server first
     const { res, data } = await authFetch(`/api/auth/${kind}`, {
       method:'POST',
       body:JSON.stringify({ username, password,
@@ -5056,6 +5068,8 @@ async function doAuth(kind){
     $('loginBtn').disabled = $('registerBtn').disabled = false;
   }
 }
+window.__dawnAuth=doAuth;
+window.__dawnOnBootAuth=(data)=>{ auth={token:data.token,user:data.user}; updateAccountUI(); syncCloudOnLogin(); };
 $('loginBtn').onclick=()=>doAuth('login');
 $('registerBtn').onclick=()=>doAuth('register');
 $('accountPass').addEventListener('keydown',e=>{ if(e.key==='Enter') doAuth('login'); });
@@ -5082,7 +5096,8 @@ updateAccountUI();
 if(auth) syncCloudOnLogin();
 
 // ---------- start ----------
-$('startBtn').onclick=()=>{
+function startGame(){
+ try{
   S.name=$('playerName').value.trim()||'云卿';
   S.room=($('roomCode').value.trim()||'HOME417').toUpperCase();
   S.partnerAI=$('partnerToggle').checked;
@@ -5098,7 +5113,18 @@ $('startBtn').onclick=()=>{
   toast(`🌅 歡迎來到曙光家園，${S.name}！按 I 開背包、M 看大地圖、C 製作、上車按 V 第一人稱`,4600);
   if(!S.tutorialDone) startTutorial();
   beep(660,.15,'triangle',.07); setTimeout(()=>beep(880,.18,'triangle',.07),160);
-};
+ }catch(e){
+  // Guest enter must ALWAYS work: force into the game, report plainly.
+  console.error(e);
+  $('startScreen').classList.add('hidden'); $('hud').classList.remove('hidden');
+  S.started=true;
+  try{ toast('⚠️ 進入時出了一點問題，已用訪客模式進入：'+(e.message||e),5000); }catch(_){}
+ }
+}
+window.__dawnStartGame=startGame;
+$('startBtn').onclick=startGame;
+if(window.__dawnBoot){ window.__dawnBoot.ready=true;
+  if(window.__dawnBoot.pendingStart) startGame(); }
 window.__dawnHome={S,player,partner,vehicles,bodyMood,staminaMax,drinkWater,workout,bodyIcon,BODY_FACILITIES,injure,treatInjury,die,recoverDropBag,NAV,setDestination,cancelNavigation,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS,VEHICLE_MODELS,MOD_DEFS,PAINTS,CROPS,
   openGarage,garageRender,openGarden,gardenRender,loots,spawnLoot,pickupLoot,nearestLoot,
   cropStage,refreshGardenVisuals,gardenPlotCount,PARKING_POS,GARDEN_POS,modsFor,

@@ -281,6 +281,11 @@ async function pgStore(connectionString) {
   const pool = new pg.Pool({
     connectionString,
     max: 4,
+    connectionTimeoutMillis: 8000, // never hang a register/login forever
+    query_timeout: 12000,
+    statement_timeout: 12000,
+    idleTimeoutMillis: 30000,
+    keepAlive: true,
     ssl: /localhost|127\.0\.0\.1/.test(connectionString) ? undefined : { rejectUnauthorized: false },
   });
   await pool.query(`
@@ -368,7 +373,7 @@ export function createAccounts({ store, dataFile, databaseUrl, now = () => Date.
         const file = dataFile ?? process.env.DAWN_HOME_DATA_FILE
           ?? resolve(dirname(fileURLToPath(import.meta.url)), 'data.json');
         return fileStore(file);
-      })();
+      })().catch((err) => { storePromise = null; throw err; });
     }
     return storePromise;
   }
@@ -416,7 +421,16 @@ export function createAccounts({ store, dataFile, databaseUrl, now = () => Date.
   async function handle(req, res, url) {
     const route = url.pathname;
     if (!route.startsWith('/api/auth/') && route !== '/api/save') return false;
-    const db = await getStore();
+    let db;
+    try { db = await getStore(); }
+    catch (err) { console.error('accounts store unavailable', err);
+      sendJson(res, 503, { error: '伺服器資料庫連線中，請稍後再試一次' }); return true; }
+    try { return await handleRoute(req, res, url, db); }
+    catch (err) { console.error('accounts error', err);
+      sendJson(res, 503, { error: '伺服器忙碌中，請稍後再試一次' }); return true; }
+  }
+  async function handleRoute(req, res, url, db) {
+    const route = url.pathname;
 
     if (route === '/api/auth/register' || route === '/api/auth/login') {
       if (req.method !== 'POST') { sendJson(res, 405, { error: 'method not allowed' }); return true; }
@@ -510,7 +524,7 @@ export function createAccounts({ store, dataFile, databaseUrl, now = () => Date.
 
   return {
     handle,
-    async mode() { return (await getStore()).mode; },
+    async mode() { try { return await Promise.race([(await getStore()).mode, new Promise(r=>setTimeout(()=>r('starting'),5000))]); } catch { return 'unavailable'; } },
     async close() { if (storePromise) await (await storePromise).close(); },
   };
 }
