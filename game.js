@@ -26,7 +26,7 @@ const ZONES = [
 ];
 const BENCHES = [{x:7.5,z:9.5,name:'家園工作台'},{x:146,z:136,name:'小鎮工作台'}];
 const SAVE_KEY = 'dawn-home-save-v1'; // key kept across versions: updates never wipe it
-const SAVE_VERSION = 4;
+const SAVE_VERSION = 5;
 const AUTH_KEY = 'dawn-home-auth-v1';
 
 // ---------- weapons (造槍: materials are deliberately cheap/abundant) ----------
@@ -59,6 +59,16 @@ const ITEM_DEFS = {
   berry:{name:'野莓',icon:'🫐',cat:'食物',stack:20,desc:'酸酸甜甜，可以直接吃',food:{hunger:14}},
   grilledFish:{name:'烤魚',icon:'🍽️',cat:'食物',stack:20,desc:'香噴噴的熟食',food:{hunger:48}},
   stew:{name:'燉肉',icon:'🍲',cat:'食物',stack:20,desc:'暖胃又補生命',food:{hunger:70,hp:15}},
+  seed:{name:'種子',icon:'🌱',cat:'材料',stack:50,desc:'在家園菜園種植蔬菜；撿箱子、收成也會掉'},
+  part:{name:'改裝零件',icon:'⚙️',cat:'材料',stack:50,desc:'地圖隨機補給箱掉落，改裝車輛很好用'},
+  tomato:{name:'番茄',icon:'🍅',cat:'食物',stack:20,desc:'菜園收成，可直接吃或煮蔬菜湯',food:{hunger:20,hp:4}},
+  cabbage:{name:'高麗菜',icon:'🥬',cat:'食物',stack:20,desc:'菜園收成，可直接吃或煮蔬菜湯',food:{hunger:22}},
+  carrot:{name:'紅蘿蔔',icon:'🥕',cat:'食物',stack:20,desc:'菜園收成，脆甜好吃',food:{hunger:18,hp:3}},
+  corn:{name:'玉米',icon:'🌽',cat:'食物',stack:20,desc:'菜園收成，烤過更香',food:{hunger:24}},
+  pumpkin:{name:'南瓜',icon:'🎃',cat:'食物',stack:20,desc:'菜園收成，煮南瓜燉肉很補',food:{hunger:26}},
+  vegSoup:{name:'蔬菜湯',icon:'🥣',cat:'食物',stack:20,desc:'番茄高麗菜煮的暖湯',food:{hunger:65,hp:18}},
+  grilledCorn:{name:'烤玉米',icon:'🍢',cat:'食物',stack:20,desc:'營火烤的玉米，香甜飽足',food:{hunger:55}},
+  pumpkinStew:{name:'南瓜燉肉',icon:'🍛',cat:'食物',stack:20,desc:'南瓜加野味，超補',food:{hunger:85,hp:25}},
 };
 const ITEM_KEYS = Object.keys(ITEM_DEFS);
 const BACKPACK_TIERS = [
@@ -68,6 +78,85 @@ const BACKPACK_TIERS = [
   {name:'家園巨型背包',slots:60,cost:{wood:20,iron:6,hide:4}},
 ];
 const VEHICLE_STORAGE_SLOTS = {moto:40,car:100,truck:240};
+const VEHICLE_STORAGE_BONUS = [0,20,50,100]; // 改裝儲物擴充 lv0-3
+// ---------- 選車 / 改裝 ----------
+const VEHICLE_MODELS = {
+  car:[
+    {id:'hatch',name:'小掀背',icon:'🚗',color:0xc23b3b,desc:'靈活好停，家園代步',style:'hatch'},
+    {id:'sedan',name:'舒適房車',icon:'🚙',color:0x2e6fb7,desc:'穩重舒服，兜風剛好',cost:{wood:8,iron:4},style:'sedan'},
+    {id:'suv',name:'越野休旅',icon:'🛻',color:0x3e7d5a,desc:'底盤高，跑草原丘陵',cost:{wood:10,iron:8,part:2},style:'suv'},
+    {id:'pickup',name:'小貨卡',icon:'🛻',color:0xd97706,desc:'後斗能載菜和木材',cost:{wood:12,iron:6},style:'pickup'},
+    {id:'sports',name:'跑車',icon:'🏎️',color:0x8e2a5c,desc:'低趴帥氣，高速公路爽開',cost:{iron:14,part:6},style:'sports',speed:1.18},
+    {id:'van',name:'露營廂型車',icon:'🚐',color:0xe8e2d4,desc:'空間大，湖邊露營風',cost:{wood:14,hide:3,iron:6},style:'van'},
+  ],
+  moto:[
+    {id:'scooter',name:'小綿羊',icon:'🛵',color:0x2456a8,desc:'輕巧好騎，買菜兜風',style:'scooter'},
+    {id:'street',name:'街車',icon:'🏍️',color:0x23262e,desc:'帥氣街頭風',cost:{iron:6,part:1},style:'street',speed:1.08},
+    {id:'cruiser',name:'美式巡航',icon:'🏍️',color:0x7a2e2e,desc:'鍍鉻低座，慢慢巡航',cost:{iron:10,hide:2,part:2},style:'cruiser'},
+    {id:'dirt',name:'越野機車',icon:'🏍️',color:0x2e9e5b,desc:'高擋泥板，山路不怕',cost:{iron:8,part:3},style:'dirt'},
+  ],
+  truck:[
+    {id:'box',name:'廂型貨車',icon:'🚛',color:0x2e7d6b,desc:'經典大貨櫃，載好載滿',style:'box'},
+    {id:'flatbed',name:'平板卡車',icon:'🚚',color:0xb5651d,desc:'平板載木材圓木',cost:{wood:16,iron:8},style:'flatbed'},
+    {id:'tanker',name:'油罐車',icon:'🚛',color:0xd8dee6,desc:'亮晶晶油罐，歐卡味十足',cost:{iron:16,part:4},style:'tanker'},
+    {id:'dump',name:'自卸卡車',icon:'🚚',color:0xd9a441,desc:'工程風大車斗',cost:{iron:14,stone:10,part:3},style:'dump'},
+  ],
+};
+const VEHICLE_MODEL_IDS = new Set(Object.values(VEHICLE_MODELS).flat().map(m=>m.id));
+const vehicleModel=(kind,id)=>VEHICLE_MODELS[kind]?.find(m=>m.id===id)||VEHICLE_MODELS[kind][0];
+const PAINTS=[0xc23b3b,0x2e6fb7,0x3e7d5a,0xd97706,0x8e2a5c,0xf2f0ea,0x23262e,0xffd166,0x37b6a2,0xff8fab,0x7a4fa3,0x8a5f33];
+const MOD_DEFS=[
+ {id:'wheels',name:'改裝輪圈',icon:'🛞',type:'toggle',cost:{iron:3},desc:'金色大輪圈，好看'},
+ {id:'spoiler',name:'尾翼',icon:'🪽',type:'toggle',cost:{wood:3,iron:2},desc:'跑格尾翼（機車變小擋風翼）'},
+ {id:'roof',name:'車頂架＋探照燈',icon:'💡',type:'toggle',cost:{wood:4,iron:2},desc:'夜間兜風超有感'},
+ {id:'bullbar',name:'防撞桿',icon:'🛡️',type:'toggle',cost:{iron:4},desc:'車頭粗壯防撞桿'},
+ {id:'exhaust',name:'雙出排氣管',icon:'💨',type:'toggle',cost:{iron:3,part:1},desc:'鍍鉻雙管，聲浪更厚'},
+ {id:'decal',name:'賽車條紋',icon:'🎨',type:'toggle',cost:{wood:1},desc:'車身雙條紋拉花'},
+ {id:'engine',name:'引擎升級',icon:'🔥',type:'level',max:3,cost:{iron:6,part:2},desc:'每級加速與極速提升'},
+ {id:'tires',name:'越野輪胎',icon:'⛰️',type:'level',max:2,cost:{iron:4,hide:1},desc:'草地山路不減速'},
+ {id:'storage',name:'儲物擴充',icon:'📦',type:'level',max:3,cost:{wood:6,iron:3},desc:'車上空間 +20/+50/+100 格'},
+];
+const defaultMods=()=>({paint:null,wheels:false,spoiler:false,roof:false,bullbar:false,exhaust:false,decal:false,engine:0,tires:0,storage:0});
+function cleanMods(raw){
+  const out={};
+  if(raw&&typeof raw==='object') for(const id of VEHICLE_MODEL_IDS){
+    const m=raw[id]; if(!m||typeof m!=='object') continue;
+    const d=defaultMods();
+    d.paint=PAINTS.includes(m.paint)?m.paint:null;
+    for(const k of ['wheels','spoiler','roof','bullbar','exhaust','decal']) d[k]=!!m[k];
+    d.engine=Math.max(0,Math.min(3,Math.floor(m.engine)||0));
+    d.tires=Math.max(0,Math.min(2,Math.floor(m.tires)||0));
+    d.storage=Math.max(0,Math.min(3,Math.floor(m.storage)||0));
+    out[id]=d;
+  }
+  return out;
+}
+const cleanVehicleSel=raw=>({car:vehicleModel('car',raw?.car).id,
+  moto:vehicleModel('moto',raw?.moto).id,truck:vehicleModel('truck',raw?.truck).id});
+const cleanOwnedVehicles=raw=>[...new Set(['hatch','scooter','box',
+  ...(Array.isArray(raw)?raw.filter(id=>VEHICLE_MODEL_IDS.has(id)):[])])];
+// ---------- 菜園 ----------
+const CROPS={
+  tomato:{name:'番茄',icon:'🍅',hours:10,yield:3,color:0xe5484d},
+  cabbage:{name:'高麗菜',icon:'🥬',hours:14,yield:2,color:0x7cb45a},
+  carrot:{name:'紅蘿蔔',icon:'🥕',hours:8,yield:3,color:0xf08c2e},
+  corn:{name:'玉米',icon:'🌽',hours:16,yield:3,color:0xffd166},
+  pumpkin:{name:'南瓜',icon:'🎃',hours:24,yield:2,color:0xd97706},
+};
+const GARDEN_POS={x:-15,z:17}, PARKING_POS={x:19,z:-13};
+const emptyGarden=()=>({plots:Array.from({length:12},()=>({crop:null,plantedAt:0,watered:false})),
+  expanded:0,fence:false});
+function cleanGarden(raw){
+  const g=emptyGarden(); if(!raw||typeof raw!=='object') return g;
+  g.expanded=Math.max(0,Math.min(4,Math.floor(raw.expanded)||0));
+  g.fence=!!raw.fence;
+  if(Array.isArray(raw.plots)) raw.plots.slice(0,12).forEach((pl,i)=>{
+    if(pl&&CROPS[pl.crop]) g.plots[i]={crop:pl.crop,
+      plantedAt:Math.max(0,Math.min(1e7,Number(pl.plantedAt)||0)),watered:!!pl.watered};
+  });
+  return g;
+}
+const gardenPlotCount=()=>8+(S.garden?.expanded||0);
 const emptyVehicleStorage = () => ({moto:{},car:{},truck:{}});
 function cleanItemCounts(raw){
   const out={};
@@ -129,12 +218,14 @@ const outfitById = id => OUTFITS.find(o=>o.id===id) || OUTFITS[0];
 const S = {
   started:false, name:'云卿', room:'HOME417',
   hp:100, hunger:100, day:1, time:8, // time = hour 0-24
-  inv:{wood:20,stone:10,iron:6,ammo:24,fish:0,meat:0,grilledFish:0,stew:0,berry:2,hide:0},
+  inv:{wood:20,stone:10,iron:6,ammo:24,fish:0,meat:0,grilledFish:0,stew:0,berry:2,hide:0,seed:6,part:0,tomato:0,cabbage:0,carrot:0,corn:0,pumpkin:0,vegSoup:0,grilledCorn:0,pumpkinStew:0},
   weapon:'bow', weapons:['bow'], outfit:'tee',
   buildMode:false, buildSel:'floor', buildRot:0,
   vehicle:null, fishing:false, muted:false, partnerAI:true,
   camMode:'third', fuel:100, headlights:null, indicator:0,
   backpackTier:0, vehicleStorage:emptyVehicleStorage(), tutorialDone:false,
+  vehicleSel:{car:'hatch',moto:'scooter',truck:'box'},
+  ownedVehicles:['hatch','scooter','box'], vehicleMods:{}, garden:emptyGarden(),
 };
 // ---- save data (local always; cloud when logged in) ----
 // Local save is written immediately on every change and is NEVER deleted
@@ -162,6 +253,9 @@ try{
       vehicleStorage:cleanVehicleStorage(sv.vehicleStorage),
       // Existing players already know the game: don't force tutorial on update.
       tutorialDone:sv.tutorialDone!==undefined?!!sv.tutorialDone:true,
+      vehicleSel:cleanVehicleSel(sv.vehicleSel),
+      ownedVehicles:cleanOwnedVehicles(sv.ownedVehicles),
+      vehicleMods:cleanMods(sv.vehicleMods), garden:cleanGarden(sv.garden),
       builds:sv.builds||[], pos:sv.pos||null };
     if(sv.weapon==='gun'&&!localSave.weapons.includes('rifle')) localSave.weapons.push('rifle');
     if(!localSave.weapons.includes('bow')) localSave.weapons.unshift('bow');
@@ -172,6 +266,8 @@ try{
     S.camMode=localSave.camMode; S.fuel=localSave.fuel;
     S.backpackTier=localSave.backpackTier; S.vehicleStorage=localSave.vehicleStorage;
     S.tutorialDone=localSave.tutorialDone;
+    S.vehicleSel=localSave.vehicleSel; S.ownedVehicles=localSave.ownedVehicles;
+    S.vehicleMods=localSave.vehicleMods; S.garden=localSave.garden;
     if(localSave.name) S.name=localSave.name;
     if(localSave.room) S.room=localSave.room;
     S.savedBuilds=localSave.builds; S.savedPos=localSave.pos;
@@ -183,6 +279,8 @@ function collectSave(updatedAt=Date.now()){
     weapons:[...S.weapons], outfit:S.outfit, camMode:S.camMode, fuel:Math.round(S.fuel),
     backpackTier:S.backpackTier, vehicleStorage:cleanVehicleStorage(S.vehicleStorage),
     tutorialDone:!!S.tutorialDone,
+    vehicleSel:cleanVehicleSel(S.vehicleSel), ownedVehicles:cleanOwnedVehicles(S.ownedVehicles),
+    vehicleMods:cleanMods(S.vehicleMods), garden:cleanGarden(S.garden),
     builds:(typeof placed!=='undefined'?placed:[]).map(p=>({type:p.type,
       x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:p.rot})),
     pos:(typeof player!=='undefined'&&player)
@@ -218,7 +316,21 @@ function mergeSaves(a,b){
       a.vehicleStorage?.[kind]?.[k]||0,b.vehicleStorage?.[kind]?.[k]||0);
     vehicleStorage[kind]=cleanItemCounts(vehicleStorage[kind]);
   }
+  const vehicleMods=cleanMods(newest.vehicleMods);
+  for(const src of [a.vehicleMods,b.vehicleMods]) for(const [id,m] of Object.entries(cleanMods(src))){
+    const cur=vehicleMods[id]||defaultMods();
+    for(const k of ['wheels','spoiler','roof','bullbar','exhaust','decal']) cur[k]=cur[k]||m[k];
+    cur.engine=Math.max(cur.engine,m.engine); cur.tires=Math.max(cur.tires,m.tires);
+    cur.storage=Math.max(cur.storage,m.storage); if(cur.paint==null) cur.paint=m.paint;
+    vehicleMods[id]=cur;
+  }
+  const garden=cleanGarden(newest.garden), gOther=cleanGarden((newest===a?b:a).garden);
+  garden.expanded=Math.max(garden.expanded,gOther.expanded); garden.fence=garden.fence||gOther.fence;
+  garden.plots=garden.plots.map((pl,i)=>pl.crop?pl:gOther.plots[i]);
   return { ...newest, version:SAVE_VERSION, inv, builds, weapons, vehicleStorage,
+    vehicleSel:cleanVehicleSel(newest.vehicleSel),
+    ownedVehicles:cleanOwnedVehicles([...(a.ownedVehicles||[]),...(b.ownedVehicles||[])]),
+    vehicleMods, garden,
     backpackTier:Math.max(a.backpackTier||0,b.backpackTier||0),
     tutorialDone:!!(a.tutorialDone||b.tutorialDone),
     outfit:OUTFIT_IDS.has(newest.outfit)?newest.outfit:'tee',
@@ -239,6 +351,11 @@ function applySaveData(sv){
     S.backpackTier=Math.max(0,Math.min(BACKPACK_TIERS.length-1,Math.floor(sv.backpackTier)||0));
     S.vehicleStorage=cleanVehicleStorage(sv.vehicleStorage);
     if(sv.tutorialDone!==undefined) S.tutorialDone=!!sv.tutorialDone;
+    S.vehicleSel=cleanVehicleSel(sv.vehicleSel);
+    S.ownedVehicles=cleanOwnedVehicles(sv.ownedVehicles);
+    S.vehicleMods=cleanMods(sv.vehicleMods); S.garden=cleanGarden(sv.garden);
+    if(typeof refreshAllVehicles==='function') refreshAllVehicles();
+    if(typeof refreshGardenVisuals==='function') refreshGardenVisuals();
     if(typeof player!=='undefined'&&player){ applyOutfit(player,S.outfit); setHeldWeapon(player,S.weapon); }
     if(sv.name){ S.name=sv.name; const el=$('playerName'); if(el) el.value=sv.name; }
     if(sv.room){ S.room=sv.room; const el=$('roomCode'); if(el) el.value=sv.room; }
@@ -730,6 +847,131 @@ for(const [x,z,t] of [[206,-4,'🛣️ 高速公路'],[-206,6,'🛣️ 高速公
   g.position.set(x,groundH(x,z),z); g.rotation.y=Math.atan2(-x,-z); scene.add(g);
 }
 
+
+// ---------- 家園：停車區 / 車庫 + 菜園 ----------
+const gardenPlotMeshes=[];
+let gardenFenceGroup=null;
+function plotPos(i){ return {x:GARDEN_POS.x-4.5+(i%4)*3, z:GARDEN_POS.z-2.2+Math.floor(i/4)*3.1}; }
+function cropStage(plot){
+  if(!plot?.crop) return -1;
+  const nowH=S.day*24+S.time;
+  const growH=CROPS[plot.crop].hours*(plot.watered?.72:1);
+  const f=clamp((nowH-plot.plantedAt)/growH,0,1);
+  return f>=1?3:f>.62?2:f>.28?1:0;
+}
+function refreshGardenVisuals(){
+  gardenPlotMeshes.forEach((g,i)=>{
+    const plot=S.garden.plots[i], unlocked=i<gardenPlotCount();
+    g.visible=true;
+    const soil=g.children[0];
+    soil.material.color.set(unlocked?(plot?.watered?0x4a3220:0x6b4a2e):0x8a8d7a);
+    // clear crop sprouts (children after soil+frame)
+    while(g.children.length>2) g.remove(g.children[2]);
+    if(!unlocked){
+      const sign=nameSprite('🔒 待開墾','#cfd8dc'); sign.position.y=1.15; sign.scale.set(1.7,.42,1); g.add(sign);
+      return;
+    }
+    if(plot?.crop){
+      const stage=cropStage(plot), c=CROPS[plot.crop];
+      const leafM=new THREE.MeshStandardMaterial({color:0x3f9c4f,roughness:.9});
+      const cropM=new THREE.MeshStandardMaterial({color:c.color,roughness:.65});
+      const n=stage===0?3:5, h=[.22,.5,.85,1.05][stage];
+      for(let k=0;k<n;k++){
+        const x=-.8+(k%3)*.8, z=-.55+Math.floor(k/3)*1.0;
+        const stem=cyl(.035,.05,h,leafM,x,.28+h/2,z,6); g.add(stem);
+        const top=sph(stage>=2?.24:.16,stage>=2?cropM:leafM,x,.34+h,z);
+        top.scale.y=stage===3&&plot.crop==='pumpkin'?.72:1; g.add(top);
+        if(stage>=1){ const leaf=sph(.17,leafM,x+.17,.42+h*.55,z); leaf.scale.set(1,.45,.7); g.add(leaf); }
+      }
+      if(stage===3){
+        const label=nameSprite(`${c.icon} 可收成！`,'#b6ffb0');
+        label.position.y=2.0; label.scale.set(1.9,.48,1); g.add(label);
+      }
+    }
+  });
+  if(gardenFenceGroup) gardenFenceGroup.visible=!!S.garden.fence;
+}
+{
+  // 停車區：水泥地坪、停車格線、遮棚、工具櫃、招牌
+  const g=new THREE.Group();
+  const pad=box(15,.14,11,new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:.95}),0,.07,0);
+  pad.receiveShadow=true; g.add(pad);
+  const lineM=new THREE.MeshBasicMaterial({color:0xffffff});
+  [-5.4,-1.8,1.8,5.4].forEach(x=>g.add(box(.16,.16,9.6,lineM,x,.1,0)));
+  g.add(box(14.6,.16,.16,new THREE.MeshBasicMaterial({color:0xffd166}),0,.1,5.2));
+  // canopy over car/moto spots
+  [[-6.8,-4.6],[3.2,-4.6],[-6.8,4.6],[3.2,4.6]].forEach(([x,z])=>g.add(cyl(.11,.11,3.6,M.woodDark,x,1.8,z,8)));
+  const canopy=box(11,.16,10,new THREE.MeshStandardMaterial({color:0x3a6ea5,roughness:.65}),-1.8,3.72,0);
+  canopy.rotation.z=.045; g.add(canopy);
+  // tool cabinet + tires + cones
+  g.add(box(2.2,1.5,.7,new THREE.MeshStandardMaterial({color:0xa83226,roughness:.55,metalness:.4}),6.2,.82,-4.4));
+  [-.6,0,.6].forEach(x=>g.add(box(.5,.1,.06,M.white,6.2+x,1.15,-4.02)));
+  for(let i=0;i<3;i++){ const tire=new THREE.Mesh(new THREE.TorusGeometry(.42,.16,9,20),
+    new THREE.MeshStandardMaterial({color:0x181a1d,roughness:.92}));
+    tire.rotation.x=Math.PI/2; tire.position.set(6.4,.22+i*.34,-2.6); tire.castShadow=true; g.add(tire); }
+  [[-6.6,5.6],[5.8,5.6]].forEach(([x,z])=>{
+    const cone=new THREE.Mesh(new THREE.ConeGeometry(.3,.75,12),
+      new THREE.MeshStandardMaterial({color:0xff7b2e,roughness:.7}));
+    cone.position.set(x,.38,z); cone.castShadow=true; g.add(cone);
+    g.add(box(.55,.08,.55,M.white,x,.04,z));
+  });
+  const label=nameSprite('🚙 車庫・停車區（E 選車/改裝）','#ffd98a');
+  label.position.set(0,4.9,0); label.scale.set(4.6,1.15,1); g.add(label);
+  g.position.set(PARKING_POS.x,groundH(PARKING_POS.x,PARKING_POS.z),PARKING_POS.z);
+  scene.add(g);
+}
+{
+  // 菜園：12 塊菜畦（先開 8 塊）、水桶、招牌、圍欄（可建造）
+  const g=new THREE.Group();
+  g.add(box(14.5,.12,11,new THREE.MeshStandardMaterial({color:0x7a9a52,roughness:1}),0,.05,0));
+  for(let i=0;i<12;i++){
+    const {x,z}=plotPos(i);
+    const bed=new THREE.Group();
+    const soil=box(2.5,.34,2.2,new THREE.MeshStandardMaterial({color:0x6b4a2e,roughness:1}),0,.2,0);
+    bed.add(soil);
+    // wooden frame
+    const frame=new THREE.Group();
+    [[0,-1.12,2.6,.12],[0,1.12,2.6,.12],[-1.28,0,.12,2.35],[1.28,0,.12,2.35]]
+      .forEach(([fx,fz,fw,fd])=>frame.add(box(fw,.42,fd,M.wood,fx,.22,fz)));
+    bed.add(frame);
+    bed.position.set(x-GARDEN_POS.x,0,z-GARDEN_POS.z);
+    g.add(bed); gardenPlotMeshes.push(bed);
+  }
+  // watering can + barrels + compost
+  const can=cyl(.3,.36,.55,new THREE.MeshStandardMaterial({color:0x3d8fc4,metalness:.5,roughness:.4}),6.4,.32,4.4,12);
+  g.add(can);
+  const spout=cyl(.05,.08,.8,M.stone,6.05,.45,4.4,7); spout.rotation.z=.9; g.add(spout);
+  [[-6.6,4.5],[-5.7,4.6]].forEach(([x,z])=>g.add(cyl(.42,.42,.95,M.wood,x,.5,z,12)));
+  g.add(box(1.7,.8,1.1,new THREE.MeshStandardMaterial({color:0x5d4a2e,roughness:1}),6.2,.42,-4.5));
+  const label=nameSprite('🌱 家園菜園（E 種菜）','#b6ffb0');
+  label.position.set(0,2.7,-5.2); label.scale.set(3.8,.95,1); g.add(label);
+  // fence (buildable, toggled by save)
+  gardenFenceGroup=new THREE.Group();
+  const fenceM=M.wood;
+  for(let x=-7;x<=7;x+=1.4){
+    if(Math.abs(x)<1) continue; // gate gap
+    gardenFenceGroup.add(box(.13,1.05,.13,fenceM,x,.52,-5.5));
+    gardenFenceGroup.add(box(.13,1.05,.13,fenceM,x,.52,5.5));
+  }
+  for(let z=-5.5;z<=5.5;z+=1.4){
+    gardenFenceGroup.add(box(.13,1.05,.13,fenceM,-7.2,.52,z));
+    gardenFenceGroup.add(box(.13,1.05,.13,fenceM,7.2,.52,z));
+  }
+  gardenFenceGroup.add(box(14.5,.1,.08,fenceM,0,.88,-5.5));
+  gardenFenceGroup.add(box(14.5,.1,.08,fenceM,0,.88,5.5));
+  gardenFenceGroup.add(box(.08,.1,11,fenceM,-7.2,.88,0));
+  gardenFenceGroup.add(box(.08,.1,11,fenceM,7.2,.88,0));
+  g.add(gardenFenceGroup);
+  g.position.set(GARDEN_POS.x,groundH(GARDEN_POS.x,GARDEN_POS.z),GARDEN_POS.z);
+  scene.add(g);
+  refreshGardenVisuals();
+}
+function gardenSync(announce=true){
+  refreshGardenVisuals(); save(true);
+  netSend({type:'garden',mode:'update',garden:cleanGarden(S.garden),
+    text:announce?`${S.name} 整理菜園 🌱`:undefined});
+}
+
 // ---------- characters ----------
 function makePerson({skin=0xf2c49b,shirt=0x2e6fb7,pants=0x33415c,hair=0x2b2118,longHair=false}={}){
   const g=new THREE.Group();
@@ -930,13 +1172,32 @@ for(let i=0;i<14;i++){ const [x,z]=animalSpawn(); animals.push(makeRabbit(x,z));
 for(let i=0;i<7;i++){ const [x,z]=animalSpawn(); animals.push(makeBoar(x,z)); }
 
 // ---------- vehicles ----------
-function makeCar(color=0xc23b3b){
+function makeCar(color=0xc23b3b,model=null){
   const g=new THREE.Group();
   const paint=new THREE.MeshPhysicalMaterial({color,roughness:.25,metalness:.55,clearcoat:.7});
   const body=box(1.85,.55,4.3,paint,0,.62,0); g.add(body);
   const nose=box(1.8,.34,1.1,paint,0,.5,2.35); nose.rotation.x=.1; g.add(nose);
-  const cabin=box(1.66,.62,2.15,M.glass,0,1.18,-.15); g.add(cabin);
-  g.add(box(1.72,.09,2.25,paint,0,1.52,-.15));
+  const style=model?.style||'hatch';
+  if(style==='pickup'){
+    g.add(box(1.66,.62,1.35,M.glass,0,1.18,.45));
+    g.add(box(1.72,.09,1.45,paint,0,1.52,.45));
+    g.add(box(1.8,.42,1.7,paint,0,.86,-1.35)); // 後斗
+    g.add(box(1.55,.1,1.45,M.woodDark,0,1.1,-1.35));
+    [-.5,0,.5].forEach(x=>{ const log=cyl(.16,.16,1.35,M.trunk,x,1.28,-1.35,8); log.rotation.x=Math.PI/2; g.add(log); });
+  } else if(style==='van'){
+    g.add(box(1.8,1.05,3.1,paint,0,1.35,-.45));
+    g.add(box(1.66,.62,.1,M.glass,0,1.45,1.12));
+    [-.92,.92].forEach(x=>g.add(box(.06,.55,2.2,M.glass,x,1.5,-.45)));
+    g.add(box(1.84,.12,3.2,M.white,0,1.94,-.45));
+  } else {
+    const cabinH=style==='suv'?.82:style==='sports'?.46:.62;
+    const cabinY=style==='suv'?1.3:style==='sports'?1.05:1.18;
+    const cabinL=style==='hatch'?1.85:style==='sedan'?2.0:2.15;
+    g.add(box(1.66,cabinH,cabinL,M.glass,0,cabinY,-.15));
+    g.add(box(1.72,.09,cabinL+.1,paint,0,cabinY+cabinH/2+.03,-.15));
+    if(style==='suv'){ g.add(box(1.9,.22,4.35,new THREE.MeshStandardMaterial({color:0x2b2f36,roughness:.8}),0,.34,0)); }
+    if(style==='sports'){ body.scale.y=.78; nose.position.y=.42; }
+  }
   const wheelMat=new THREE.MeshStandardMaterial({color:0x181a1d,roughness:.9});
   const hubMat=new THREE.MeshStandardMaterial({color:0xc9ced6,roughness:.3,metalness:.8});
   const wheels=[];
@@ -949,14 +1210,20 @@ function makeCar(color=0xc23b3b){
     const tl=box(.34,.12,.06,new THREE.MeshBasicMaterial({color:0xff3b30}),x,.72,-2.16); g.add(tl); });
   const head=new THREE.SpotLight(0xffe9b0,0,42,.5,.45); head.position.set(0,.8,2.1);
   head.target.position.set(0,0,16); g.add(head); g.add(head.target);
-  g.userData={wheels,head};
+  g.userData={wheels,head,paintMats:[paint]};
   return g;
 }
-function makeMotorcycle(color=0x2456a8){
+function makeMotorcycle(color=0x2456a8,model=null){
   const g=new THREE.Group();
   const paint=new THREE.MeshPhysicalMaterial({color,roughness:.3,metalness:.5,clearcoat:.6});
   const chrome=new THREE.MeshStandardMaterial({color:0xd6dbe2,roughness:.25,metalness:.85});
+  const style=model?.style||'scooter';
   const tank=sph(.3,paint,0,.86,.18); tank.scale.set(.85,.75,1.7); g.add(tank);
+  if(style==='scooter'){ g.add(box(.52,.62,.14,paint,0,.78,.62)); g.add(box(.5,.1,.7,M.woodDark,0,.42,.05)); }
+  if(style==='cruiser'){ tank.scale.set(1,.8,1.9); g.add(box(.62,.09,.5,chrome,0,.62,.72)); }
+  if(style==='dirt'){ const fender=box(.3,.06,.85,paint,0,.82,.92); fender.rotation.x=-.35; g.add(fender);
+    g.add(box(.34,.42,.06,M.white,0,1.05,.78)); }
+  if(style==='street'){ const fair=box(.44,.5,.7,paint,0,.82,.55); fair.rotation.x=.3; g.add(fair); }
   g.add(box(.34,.13,.85,new THREE.MeshStandardMaterial({color:0x22252b,roughness:.8}),0,.88,-.55)); // seat
   const fork=cyl(.035,.035,1.05,chrome,0,.68,.86,7); fork.rotation.x=.42; g.add(fork);
   const bar=cyl(.03,.03,.72,chrome,0,1.14,.68,7); bar.rotation.z=Math.PI/2; g.add(bar);
@@ -971,10 +1238,10 @@ function makeMotorcycle(color=0x2456a8){
     g.add(w); wheels.push(w); });
   const head=new THREE.SpotLight(0xffe9b0,0,36,.45,.45); head.position.set(0,.95,.95);
   head.target.position.set(0,0,14); g.add(head); g.add(head.target);
-  g.userData={wheels,head};
+  g.userData={wheels,head,paintMats:[paint]};
   return g;
 }
-function makeTruck(color=0x2e7d6b){
+function makeTruck(color=0x2e7d6b,model=null){
   const g=new THREE.Group();
   const paint=new THREE.MeshPhysicalMaterial({color,roughness:.3,metalness:.5,clearcoat:.6});
   // cab
@@ -993,12 +1260,30 @@ function makeTruck(color=0x2e7d6b){
   g.add(cyl(.09,.09,2.6,new THREE.MeshStandardMaterial({color:0xc9ced6,metalness:.85,roughness:.3}),-1.15,2.2,1.45,9));
   const tank=cyl(.34,.34,1.5,new THREE.MeshStandardMaterial({color:0xc9ced6,metalness:.8,roughness:.35}),1.05,.62,.9,12);
   tank.rotation.x=Math.PI/2; g.add(tank);
-  // cargo box
-  const cargo=box(2.5,2.6,5.6,new THREE.MeshStandardMaterial({color:0xf0ece2,roughness:.75}),0,2.05,-1.55);
-  g.add(cargo);
-  g.add(box(2.54,.5,5.64,new THREE.MeshStandardMaterial({color:0xd9a441,roughness:.7}),0,3.1,-1.55));
-  g.add(box(2.3,2.2,.1,new THREE.MeshStandardMaterial({color:0xd8d2c2,roughness:.8}),0,1.95,-4.38));
-  g.add(box(.08,2.2,.12,M.woodDark,0,1.95,-4.42));
+  // cargo variants by model style
+  const style=model?.style||'box';
+  if(style==='tanker'){
+    const tankBody=cyl(1.18,1.18,5.4,new THREE.MeshStandardMaterial({color:0xe8edf2,metalness:.75,roughness:.28}),0,2.0,-1.55,22);
+    tankBody.rotation.x=Math.PI/2; g.add(tankBody);
+    [-3.4,-1.55,.3].forEach(z=>{ const ring=new THREE.Mesh(new THREE.TorusGeometry(1.2,.06,8,26),paint);
+      ring.position.set(0,2.0,z); g.add(ring); });
+    g.add(box(1.4,.25,4.6,M.stone,0,3.28,-1.55));
+  } else if(style==='flatbed'){
+    g.add(box(2.55,.22,5.8,M.woodDark,0,1.0,-1.55));
+    [-.75,0,.75].forEach(x=>{ for(let i=0;i<2;i++){ const log=cyl(.34,.34,5.2,M.trunk,x,1.45+i*.62,-1.55,10);
+      log.rotation.x=Math.PI/2; g.add(log); } });
+    [-2.6,-1.55,-.5].forEach(z=>g.add(box(2.6,.08,.12,new THREE.MeshStandardMaterial({color:0xa83226}),0,2.15,z)));
+  } else if(style==='dump'){
+    const bed=box(2.55,1.5,5.6,paint,0,1.85,-1.55); g.add(bed);
+    g.add(box(2.35,.5,5.3,new THREE.MeshStandardMaterial({color:0x6b5a44,roughness:1}),0,2.72,-1.55));
+    [-4.2,-2.8,-1.4,0].forEach(z=>g.add(box(2.6,1.5,.14,M.woodDark,0,1.85,z)));
+  } else {
+    const cargo=box(2.5,2.6,5.6,new THREE.MeshStandardMaterial({color:0xf0ece2,roughness:.75}),0,2.05,-1.55);
+    g.add(cargo);
+    g.add(box(2.54,.5,5.64,paint,0,3.1,-1.55));
+    g.add(box(2.3,2.2,.1,new THREE.MeshStandardMaterial({color:0xd8d2c2,roughness:.8}),0,1.95,-4.38));
+    g.add(box(.08,2.2,.12,M.woodDark,0,1.95,-4.42));
+  }
   [-.95,.95].forEach(x=>g.add(box(.36,.16,.08,new THREE.MeshBasicMaterial({color:0xff3b30}),x,.72,-4.42)));
   g.add(box(2.2,.35,7.6,new THREE.MeshStandardMaterial({color:0x2b2f36,roughness:.8}),0,.55,-.3)); // chassis
   const wheelMat=new THREE.MeshStandardMaterial({color:0x16181b,roughness:.92});
@@ -1012,7 +1297,7 @@ function makeTruck(color=0x2e7d6b){
   });
   const head=new THREE.SpotLight(0xffe9b0,0,52,.52,.45); head.position.set(0,1.1,3.6);
   head.target.position.set(0,0,20); g.add(head); g.add(head.target);
-  g.userData={wheels,head};
+  g.userData={wheels,head,paintMats:[paint]};
   return g;
 }
 // First-person cockpit: dashboard, turning steering wheel, gauges, mirrors.
@@ -1101,9 +1386,9 @@ const vehicles=[
   {kind:'truck',name:'大卡車',icon:'🚛',group:makeTruck(),speed:0,steer:0,throttle:0,
    maxSpeed:27,accel:5.2,brake:13,steerRate:1.15,seat:{x:-.58,y:2.42,z:2.35},wheelR:.52},
 ];
-vehicles[0].group.position.set(10,groundH(10,-8),-8); vehicles[0].group.rotation.y=.8;
-vehicles[1].group.position.set(-9,groundH(-9,7),7); vehicles[1].group.rotation.y=-1.9;
-vehicles[2].group.position.set(30,groundH(30,-22),-22); vehicles[2].group.rotation.y=1.25;
+vehicles[0].group.position.set(PARKING_POS.x-3,groundH(PARKING_POS.x-3,PARKING_POS.z),PARKING_POS.z); vehicles[0].group.rotation.y=.15;
+vehicles[1].group.position.set(PARKING_POS.x+2.5,groundH(PARKING_POS.x+2.5,PARKING_POS.z+1),PARKING_POS.z+1); vehicles[1].group.rotation.y=-.4;
+vehicles[2].group.position.set(PARKING_POS.x+1,groundH(PARKING_POS.x+1,PARKING_POS.z-7),PARKING_POS.z-7); vehicles[2].group.rotation.y=Math.PI/2;
 vehicles.forEach(v=>{
   v.cockpit=makeCockpit(v.kind);
   v.group.add(v.cockpit);
@@ -1115,6 +1400,102 @@ vehicles.forEach(v=>{
   v.group.add(v.indL,v.indR);
   scene.add(v.group);
 });
+// ---------- 選車 / 改裝外觀 ----------
+vehicles.forEach(v=>{ v.baseMaxSpeed=v.maxSpeed; v.baseAccel=v.accel; v.modelId=S.vehicleSel[v.kind]; });
+const modsFor=modelId=>S.vehicleMods[modelId]||defaultMods();
+function addModExtras(kind,g,mods,paint){
+  const dark=new THREE.MeshStandardMaterial({color:0x23262e,roughness:.55,metalness:.5});
+  const chrome=new THREE.MeshStandardMaterial({color:0xd6dbe2,roughness:.25,metalness:.85});
+  const gold=new THREE.MeshStandardMaterial({color:0xd9a441,roughness:.3,metalness:.8});
+  const white=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.5});
+  const dims=kind==='truck'?{w:2.5,front:3.6,rear:-4.45,roofY:3.45,roofZ:-1.4}
+    :kind==='car'?{w:1.85,front:2.5,rear:-2.2,roofY:1.62,roofZ:-.15}
+    :{w:.6,front:1.0,rear:-1.05,roofY:1.25,roofZ:-.2};
+  if(mods.wheels) g.userData.wheels.forEach(w=>{
+    w.scale.setScalar(kind==='moto'?1.12:1.14);
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(kind==='truck'?.34:.25,.045,8,22),gold);
+    ring.rotation.y=Math.PI/2; ring.position.x=kind==='moto'?0:(w.position.x>0?.17:-.17); w.add(ring);
+  });
+  if(mods.tires>0) g.userData.wheels.forEach(w=>w.scale.multiplyScalar(1+mods.tires*.07));
+  if(mods.spoiler){
+    if(kind==='moto'){ const wing=box(.72,.05,.3,paint,0,1.08,-.95); wing.rotation.x=-.25; g.add(wing); }
+    else { const y=kind==='truck'?3.55:1.28;
+      [-dims.w*.34,dims.w*.34].forEach(x=>g.add(box(.09,.42,.09,dark,x,y-.2,dims.rear+.15)));
+      const wing=box(dims.w*.96,.08,.48,paint,0,y,dims.rear+.1); wing.rotation.x=.18; g.add(wing); }
+  }
+  if(mods.roof){
+    if(kind==='moto'){ g.add(box(.55,.3,.55,dark,0,1.18,-.85)); } // 尾箱
+    else {
+      g.add(box(dims.w*.78,.09,kind==='truck'?2.6:1.5,dark,0,dims.roofY,dims.roofZ));
+      [-.5,-.17,.17,.5].forEach(f=>{
+        g.add(sph(.11,new THREE.MeshBasicMaterial({color:0xfff3b0}),f*dims.w,dims.roofY+.13,dims.roofZ+(kind==='truck'?1.2:.68)));
+      });
+      const pl=new THREE.PointLight(0xffe9b0,5,13,1.7); pl.position.set(0,dims.roofY+.3,dims.roofZ+1); g.add(pl);
+    }
+  }
+  if(mods.bullbar){
+    const y=kind==='truck'?.85:kind==='car'?.62:.55;
+    const bar=cyl(.06,.06,dims.w*.92,chrome,0,y,dims.front+.18,8); bar.rotation.z=Math.PI/2; g.add(bar);
+    const bar2=cyl(.05,.05,dims.w*.8,chrome,0,y+.34,dims.front+.14,8); bar2.rotation.z=Math.PI/2; g.add(bar2);
+    [-dims.w*.36,dims.w*.36].forEach(x=>g.add(cyl(.05,.05,.5,chrome,x,y+.15,dims.front+.16,7)));
+  }
+  if(mods.exhaust){
+    const n=kind==='moto'?1:2;
+    for(let i=0;i<n;i++){ const x=n===1?.3:(i? .62:-.62)*(kind==='truck'?1.5:1);
+      const pipe=cyl(.075,.09,.75,chrome,x,kind==='truck'?.55:.38,dims.rear-.25,9);
+      pipe.rotation.x=Math.PI/2; g.add(pipe); }
+  }
+  if(mods.decal){
+    if(kind==='moto'){ const stripe=box(.16,.05,1.15,white,0,1.08,.05); g.add(stripe); }
+    else [-.28,.28].forEach(f=>{
+      g.add(box(.3,.035,Math.abs(dims.front-dims.rear)*.86,white,f*dims.w,
+        kind==='truck'?3.42:1.02,(dims.front+dims.rear)/2));
+    });
+  }
+  if(mods.storage>0){ // 車頂/後斗置物箱，擴充看得見
+    if(kind==='car') g.add(box(1.25,.34,1.7,paint,0,1.86,-.15));
+    else if(kind==='truck') g.add(box(2.1,.55,1.1,dark,0,.75,-4.15));
+    else { g.add(box(.34,.42,.62,dark,-.42,.72,-.72)); g.add(box(.34,.42,.62,dark,.42,.72,-.72)); }
+  }
+  if(mods.engine>0&&kind!=='moto') // 引擎蓋進氣口
+    g.add(box(.62,.14,.8,dark,0,kind==='truck'?1.72:.98,kind==='truck'?2.7:1.55));
+}
+function buildVehicleGroup(kind,modelId,mods){
+  const model=vehicleModel(kind,modelId);
+  const paintColor=mods?.paint??model.color;
+  const g=kind==='car'?makeCar(paintColor,model)
+    :kind==='moto'?makeMotorcycle(paintColor,model):makeTruck(paintColor,model);
+  const paint=g.userData.paintMats[0];
+  addModExtras(kind,g,mods||defaultMods(),paint);
+  return g;
+}
+function applyVehicleStats(v){
+  const model=vehicleModel(v.kind,S.vehicleSel[v.kind]);
+  const mods=modsFor(model.id);
+  v.modelId=model.id; v.name=model.name; v.icon=model.icon;
+  v.maxSpeed=v.baseMaxSpeed*(model.speed||1)*(1+mods.engine*.09);
+  v.accel=v.baseAccel*(1+mods.engine*.16);
+}
+function rebuildVehicle(v){
+  const old=v.group, pos=old.position.clone(), rotY=old.rotation.y;
+  const model=vehicleModel(v.kind,S.vehicleSel[v.kind]);
+  const g=buildVehicleGroup(v.kind,model.id,modsFor(model.id));
+  g.position.copy(pos); g.rotation.y=rotY;
+  // move cockpit + indicators over
+  if(v.cockpit) g.add(v.cockpit);
+  if(v.indL) g.add(v.indL); if(v.indR) g.add(v.indR);
+  scene.remove(old); scene.add(g); v.group=g;
+  applyVehicleStats(v);
+}
+function refreshAllVehicles(){ vehicles.forEach(v=>rebuildVehicle(v)); }
+refreshAllVehicles();
+function spawnVehicleAtParking(v){
+  const spots={car:[PARKING_POS.x-3,PARKING_POS.z,.15],moto:[PARKING_POS.x+2.5,PARKING_POS.z+1,-.4],
+    truck:[PARKING_POS.x+1,PARKING_POS.z-7,Math.PI/2]};
+  const [x,z,r]=spots[v.kind];
+  v.group.position.set(x,groundH(x,z),z); v.group.rotation.y=r; v.speed=0;
+}
+
 
 // ---------- building ----------
 const BUILD_DEFS={
@@ -1126,6 +1507,8 @@ const BUILD_DEFS={
   table:{name:'桌子',icon:'🪑',cost:{wood:2}},
   bed:{name:'床',icon:'🛏️',cost:{wood:4,hide:1}},
   lamp:{name:'燈',icon:'🏮',cost:{wood:1,stone:1}},
+  gardenBed:{name:'菜畦',icon:'🌱',cost:{wood:3,stone:1}},
+  fence:{name:'圍欄',icon:'🚧',cost:{wood:2}},
 };
 function makePiece(type,ghost=false){
   const g=new THREE.Group();
@@ -1151,6 +1534,12 @@ function makePiece(type,ghost=false){
   else if(type==='bed'){ g.add(box(1.5,.34,2.5,mat(M.wood),0,.3,0));
     g.add(box(1.4,.22,2.35,ghost?mat(M.white):new THREE.MeshStandardMaterial({color:0x7fb2e5,roughness:.9}),0,.56,0));
     g.add(box(1.05,.16,.55,mat(M.white),0,.68,-.85)); g.add(box(1.5,1,.12,mat(M.woodDark),0,.7,-1.28)); }
+  else if(type==='gardenBed'){ g.add(box(2.5,.34,2.2,mat(new THREE.MeshStandardMaterial({color:0x6b4a2e,roughness:1})),0,.2,0));
+    [[0,-1.12],[0,1.12]].forEach(([x,z])=>g.add(box(2.6,.42,.12,mat(M.wood),x,.22,z)));
+    [-.8,0,.8].forEach(x=>{ g.add(cyl(.035,.05,.55,mat(M.leaf2),x,.6,0,6));
+      g.add(sph(.19,mat(M.leaf2),x,.95,0)); }); }
+  else if(type==='fence'){ [-1.35,-.45,.45,1.35].forEach(x=>g.add(box(.13,1.05,.13,mat(M.wood),x,.52,0)));
+    g.add(box(3,.1,.08,mat(M.wood),0,.88,0)); g.add(box(3,.1,.08,mat(M.wood),0,.42,0)); }
   else if(type==='lamp'){ g.add(cyl(.07,.09,1.7,mat(M.woodDark),0,.85,0,7));
     const bulb=sph(.24,ghost?mat(M.white):new THREE.MeshBasicMaterial({color:0xffd98a}),0,1.86,0); g.add(bulb);
     if(!ghost){ const pl=new THREE.PointLight(0xffc978,7,11,1.8); pl.position.y=1.9; g.add(pl); } }
@@ -1232,7 +1621,7 @@ function toggleCamMode(){
 }
 
 // ---------- UI ----------
-const INV_LABELS={wood:'🪵 木材',stone:'🪨 石頭',iron:'🔩 鐵料',ammo:'🧨 子彈',fish:'🐟 生魚',meat:'🍖 生肉',grilledFish:'🍽️ 烤魚',stew:'🍲 燉肉',berry:'🫐 野莓',hide:'🧶 皮革'};
+const INV_LABELS={wood:'🪵 木材',stone:'🪨 石頭',iron:'🔩 鐵料',ammo:'🧨 子彈',fish:'🐟 生魚',meat:'🍖 生肉',grilledFish:'🍽️ 烤魚',stew:'🍲 燉肉',berry:'🫐 野莓',hide:'🧶 皮革',seed:'🌱 種子',part:'⚙️ 改裝零件',tomato:'🍅 番茄',cabbage:'🥬 高麗菜',carrot:'🥕 紅蘿蔔',corn:'🌽 玉米',pumpkin:'🎃 南瓜',vegSoup:'🥣 蔬菜湯',grilledCorn:'🍢 烤玉米',pumpkinStew:'🍛 南瓜燉肉'};
 let toastTimer=null;
 function toast(msg,ms=2600){ const t=$('toast'); t.textContent=msg; t.classList.remove('hidden');
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.add('hidden'),ms); }
@@ -1283,7 +1672,10 @@ function maxAddToBackpack(item){
   return remainder+backpackFreeSlots()*stack;
 }
 const canAddToBackpack=(item,n)=>maxAddToBackpack(item)>=n;
-function vehicleStorageCapacity(kind){ return VEHICLE_STORAGE_SLOTS[kind]||0; }
+function vehicleStorageCapacity(kind){
+  const mods=modsFor(S.vehicleSel[kind]);
+  return (VEHICLE_STORAGE_SLOTS[kind]||0)+VEHICLE_STORAGE_BONUS[mods.storage||0];
+}
 function maxAddToVehicle(kind,key){
   const store=S.vehicleStorage[kind]||{};
   const free=Math.max(0,vehicleStorageCapacity(kind)-storageSlotsUsed(store));
@@ -1424,7 +1816,7 @@ function backpackRender(){
     const vCap=vehicleStorageCapacity(v.kind);
     const entries=vehicleEntries(v.kind);
     box.innerHTML=`<h4>${v.icon} ${v.name}儲物空間</h4>
-      <div id="vehicleCap"><b>${vUsed} / ${vCap} 格</b>（機車 40 ＜ 汽車 100 ＜ 卡車 240）・同房間夥伴可共用</div>
+      <div id="vehicleCap"><b>${vUsed} / ${vCap} 格</b>（機車 40 ＜ 汽車 100 ＜ 卡車 240，改裝擴充另計）・同房間夥伴可共用</div>
       <div class="capBar"><div style="width:${Math.min(100,vUsed/vCap*100)}%" class="${vUsed>=vCap?'full':''}"></div></div>
       <div id="vehicleGrid">${entries.map(slotHtml).join('')
         +Array.from({length:Math.max(0,vCap-vUsed)},()=>'<div class="bagSlot empty"><span class="bagIcon">·</span>空格</div>').join('')}</div>`;
@@ -1526,7 +1918,8 @@ const TUTORIAL_STEPS=[
   {icon:'🎒',title:'背包和製作',text:'按 I 開大背包，東西會自動堆疊。按 C 開工作台，可以造槍、做子彈，也能便宜升級更大的背包。'},
   {icon:'🏠',title:'蓋自己的家',text:'按 B 進建造模式，選地板、牆壁、屋頂等建材，移到想要的位置放置。材料不夠就先去收集。'},
   {icon:'🚗',title:'開車兜風',text:'靠近機車、汽車或卡車按 E 上車，WASD 駕駛。按 V 切換第一／第三人稱，第一人稱有歐卡式駕駛艙。'},
-  {icon:'🚙',title:'背包滿了搬上車',text:'背包滿了不用丟：走到車旁按 T，把東西搬到車上。機車 40 格、汽車 100 格、卡車 240 格，夥伴也能共用。'},
+  {icon:'🚙',title:'背包滿了搬上車',text:'背包滿了不用丟：走到車旁按 T，把東西搬到車上。機車 40 格起、汽車 100 格起、卡車 240 格起，夥伴也能共用。'},
+  {icon:'🌱',title:'車庫和菜園',text:'家旁邊有停車區，按 P 選車和改裝；菜園按 E 種菜澆水收成。地圖上還會隨機出現補給箱，靠近按 E 撿。'},
 ];
 let tutorialIndex=0;
 function tutorialRender(){
@@ -1636,10 +2029,277 @@ function wardrobeRender(){
   });
 }
 function openWardrobe(){ wardrobeRender(); $('wardrobePanel').classList.remove('hidden'); }
+// ---------- 車庫：選車 + 改裝 ----------
+let garageKind='car';
+function garageRender(){
+  const kind=garageKind, sel=S.vehicleSel[kind], mods=modsFor(sel);
+  $('garageTabs').innerHTML=[['car','🚗 汽車'],['moto','🏍️ 機車'],['truck','🚛 卡車']]
+    .map(([k,label])=>`<button class="bagTab ${kind===k?'sel':''}" data-garage-kind="${k}">${label}</button>`).join('');
+  document.querySelectorAll('[data-garage-kind]').forEach(b=>b.onclick=()=>{ garageKind=b.dataset.garageKind; garageRender(); });
+  $('vehicleList').innerHTML=VEHICLE_MODELS[kind].map(m=>{
+    const owned=S.ownedVehicles.includes(m.id), active=sel===m.id;
+    const paint=modsFor(m.id).paint??m.color;
+    return `<div class="craftRow"><div>
+      <span class="paintSwatch" style="background:#${paint.toString(16).padStart(6,'0')}"></span>
+      ${m.icon} <b>${m.name}</b>${active?'（使用中）':owned?'（已擁有）':''}
+      <small>${m.desc}${m.speed?'・速度更快':''}</small>
+      ${!owned?`<small>解鎖材料：${costText(m.cost||{})}（很便宜）</small>`:''}</div>
+      ${active?`<button class="craftBtn owned" data-spawn-vehicle="${kind}">停到停車區</button>`
+        :owned?`<button class="craftBtn" data-select-vehicle="${m.id}">選這台</button>`
+        :`<button class="craftBtn" data-unlock-vehicle="${m.id}" ${canAfford(m.cost||{})?'':'disabled'}>解鎖</button>`}
+      </div>`;
+  }).join('');
+  document.querySelectorAll('[data-select-vehicle]').forEach(b=>b.onclick=()=>{
+    S.vehicleSel[kind]=b.dataset.selectVehicle;
+    const v=vehicles.find(x=>x.kind===kind);
+    rebuildVehicle(v); if(S.vehicle!==v) spawnVehicleAtParking(v);
+    const m=vehicleModel(kind,b.dataset.selectVehicle);
+    toast(`${m.icon} 換成${m.name}，已停在家園停車區`);
+    netSend({type:'action',text:`${S.name} 換了${m.name} ${m.icon}`});
+    beep(760,.15,'triangle',.08); refreshHUD(); garageRender(); save(true);
+  });
+  document.querySelectorAll('[data-unlock-vehicle]').forEach(b=>b.onclick=()=>{
+    const m=vehicleModel(kind,b.dataset.unlockVehicle);
+    if(!canAfford(m.cost||{})) return;
+    payCost(m.cost||{}); S.ownedVehicles.push(m.id); S.vehicleSel[kind]=m.id;
+    const v=vehicles.find(x=>x.kind===kind); rebuildVehicle(v); spawnVehicleAtParking(v);
+    toast(`🎉 解鎖${m.icon} ${m.name}！已停到停車區`);
+    netSend({type:'action',text:`${S.name} 解鎖了${m.name} ${m.icon}`});
+    beep(980,.22,'triangle',.09); refreshHUD(); garageRender(); save(true);
+  });
+  document.querySelectorAll('[data-spawn-vehicle]').forEach(b=>b.onclick=()=>{
+    const v=vehicles.find(x=>x.kind===kind);
+    if(S.vehicle===v){ toast('你正在開這台，先下車再停回停車區'); return; }
+    spawnVehicleAtParking(v); toast(`${v.icon} ${v.name} 已停回停車區`); save(true);
+  });
+  // paint + mods for selected model
+  const curPaint=mods.paint??vehicleModel(kind,sel).color;
+  $('paintList').innerHTML=PAINTS.map(c=>
+    `<button class="paintBtn ${curPaint===c?'sel':''}" data-paint="${c}"
+      style="background:#${c.toString(16).padStart(6,'0')}" title="烤漆（木材×2）"></button>`).join('')
+    +`<span class="panelNote">點顏色換烤漆（木材 ×2）</span>`;
+  document.querySelectorAll('[data-paint]').forEach(b=>b.onclick=()=>{
+    const c=+b.dataset.paint;
+    if(c===curPaint) return;
+    if(S.inv.wood<2){ toast('🪵 烤漆需要木材 ×2，砍樹就有'); return; }
+    S.inv.wood-=2;
+    S.vehicleMods[sel]={...modsFor(sel),paint:c};
+    rebuildVehicle(vehicles.find(x=>x.kind===kind));
+    toast('🎨 烤漆完成，夥伴也看得到新顏色');
+    netSend({type:'action',text:`${S.name} 把${vehicleModel(kind,sel).name}烤了新漆 🎨`});
+    beep(820,.15,'triangle',.08); refreshHUD(); garageRender(); save(true);
+  });
+  $('modList').innerHTML=MOD_DEFS.map(d=>{
+    const val=mods[d.id];
+    const maxed=d.type==='level'&&val>=d.max;
+    const owned=d.type==='toggle'&&val;
+    return `<div class="craftRow"><div>${d.icon} <b>${d.name}</b>
+      ${d.type==='level'?` Lv.${val}/${d.max}`:owned?'（已安裝）':''}
+      <small>${d.desc}</small>
+      ${!maxed&&!owned?`<small>材料：${costText(d.cost)}（便宜）</small>`:''}</div>
+      ${owned?`<button class="craftBtn owned" data-mod-off="${d.id}">拆下</button>`
+        :maxed?`<button class="craftBtn owned" disabled>已滿級</button>`
+        :`<button class="craftBtn" data-mod="${d.id}" ${canAfford(d.cost)?'':'disabled'}>${d.type==='level'?'升級':'安裝'}</button>`}
+      </div>`;
+  }).join('')
+    +`<p class="panelNote">目前材料：🪵 ${S.inv.wood}　🪨 ${S.inv.stone}　🔩 ${S.inv.iron}　⚙️ ${S.inv.part}　🧶 ${S.inv.hide}
+      ・${vehicleModel(kind,sel).name}儲物 ${vehicleStorageCapacity(kind)} 格</p>`;
+  document.querySelectorAll('[data-mod]').forEach(b=>b.onclick=()=>{
+    const d=MOD_DEFS.find(x=>x.id===b.dataset.mod);
+    if(!canAfford(d.cost)) return;
+    payCost(d.cost);
+    const m={...modsFor(sel)};
+    if(d.type==='level') m[d.id]=Math.min(d.max,(m[d.id]||0)+1); else m[d.id]=true;
+    S.vehicleMods[sel]=m;
+    rebuildVehicle(vehicles.find(x=>x.kind===kind));
+    toast(`🔧 ${d.icon} ${d.name} ${d.type==='level'?'Lv.'+m[d.id]:'安裝完成'}！`);
+    netSend({type:'action',text:`${S.name} 改裝了${vehicleModel(kind,sel).name}：${d.name} 🔧`});
+    beep(920,.18,'triangle',.09); refreshHUD(); garageRender(); save(true);
+  });
+  document.querySelectorAll('[data-mod-off]').forEach(b=>b.onclick=()=>{
+    const m={...modsFor(sel)}; m[b.dataset.modOff]=false; S.vehicleMods[sel]=m;
+    rebuildVehicle(vehicles.find(x=>x.kind===kind));
+    toast('🔧 已拆下（之後可免費再裝回？材料要再付一次喔）');
+    garageRender(); save(true);
+  });
+}
+function openGarage(){
+  if(S.vehicle) garageKind=S.vehicle.kind;
+  garageRender(); $('garagePanel').classList.remove('hidden');
+}
+// ---------- 菜園 ----------
+function gardenRender(){
+  const nowH=S.day*24+S.time;
+  $('gardenList').innerHTML=S.garden.plots.map((plot,i)=>{
+    const unlocked=i<gardenPlotCount();
+    if(!unlocked) return `<div class="craftRow"><div>🔒 <b>菜畦 ${i+1}</b><small>尚未開墾，擴建菜園後解鎖</small></div></div>`;
+    if(!plot.crop){
+      const btns=Object.entries(CROPS).map(([id,c])=>
+        `<button class="bagAction" data-plant="${i}:${id}" ${S.inv.seed<1?'disabled':''}>${c.icon} ${c.name}</button>`).join('');
+      return `<div class="craftRow"><div>🌱 <b>菜畦 ${i+1}（空）</b>
+        <small>種子 ×${S.inv.seed}，選一種種下（用 1 顆種子）</small>
+        <div class="bagActions">${btns}</div></div></div>`;
+    }
+    const c=CROPS[plot.crop], stage=cropStage(plot);
+    const growH=c.hours*(plot.watered?.72:1);
+    const left=Math.max(0,growH-(nowH-plot.plantedAt));
+    const stageText=['剛發芽','成長中','快成熟了','可以收成！'][stage];
+    return `<div class="craftRow"><div>${c.icon} <b>菜畦 ${i+1}・${c.name}</b>
+      <small>${stageText}${stage<3?`・約再 ${left.toFixed(1)} 小時（遊戲時間）`:''}${plot.watered?'・已澆水💧':''}</small></div>
+      <div>${stage<3&&!plot.watered?`<button class="craftBtn" data-water="${i}">💧 澆水加速</button>`:''}
+      ${stage===3?`<button class="craftBtn" data-harvest="${i}">🧺 收成</button>`:''}</div></div>`;
+  }).join('')
+    +`<div class="craftRow"><div>🚧 <b>菜園圍欄</b><small>${S.garden.fence?'已圍好，菜園整整齊齊':'木材 ×8 圍一圈圍欄，好看又防動物'}</small></div>
+      ${S.garden.fence?'<button class="craftBtn owned" disabled>已建造</button>'
+        :`<button class="craftBtn" id="buildFence" ${S.inv.wood>=8?'':'disabled'}>建造圍欄</button>`}</div>`
+    +`<div class="craftRow"><div>🌱 <b>擴建菜畦</b><small>目前 ${gardenPlotCount()} 塊${S.garden.expanded>=4?'（已最大 12 塊）':'，木材 ×6＋石頭 ×2 多開 1 塊'}</small></div>
+      ${S.garden.expanded>=4?'<button class="craftBtn owned" disabled>已最大</button>'
+        :`<button class="craftBtn" id="expandGarden" ${S.inv.wood>=6&&S.inv.stone>=2?'':'disabled'}>開墾新菜畦</button>`}</div>`
+    +`<div class="craftRow"><div>🌱 <b>買種子 ×5</b><small>木材 ×2 換 5 顆種子（目前 ${S.inv.seed} 顆）・收成和撿箱子也會掉種子</small></div>
+      <button class="craftBtn" id="buySeeds" ${S.inv.wood>=2?'':'disabled'}>換種子</button></div>`
+    +`<p class="panelNote">蔬菜可直接吃，也能去營火煮蔬菜湯、烤玉米、南瓜燉肉。澆水後長得快約三成。</p>`;
+  document.querySelectorAll('[data-plant]').forEach(b=>b.onclick=()=>{
+    const [i,crop]=b.dataset.plant.split(':');
+    if(S.inv.seed<1||S.garden.plots[+i].crop) return;
+    S.inv.seed--;
+    S.garden.plots[+i]={crop,plantedAt:S.day*24+S.time,watered:false};
+    toast(`🌱 種下${CROPS[crop].icon} ${CROPS[crop].name}，記得澆水`);
+    beep(700,.14,'triangle',.08); gardenSync(); refreshHUD(); gardenRender();
+  });
+  document.querySelectorAll('[data-water]').forEach(b=>b.onclick=()=>{
+    S.garden.plots[+b.dataset.water].watered=true;
+    toast('💧 澆好水了，蔬菜長得更快');
+    beep(560,.16,'sine',.07); gardenSync(); gardenRender();
+  });
+  document.querySelectorAll('[data-harvest]').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.harvest, plot=S.garden.plots[i];
+    if(!plot.crop||cropStage(plot)<3) return;
+    const c=CROPS[plot.crop];
+    const added=addToBackpack(plot.crop,c.yield);
+    if(added<=0){ toast(backpackFullHint()); return; }
+    if(Math.random()<.7) addToBackpack('seed',1);
+    S.garden.plots[i]={crop:null,plantedAt:0,watered:false};
+    toast(`🧺 收成${c.icon} ${c.name} ×${added}！去營火煮好吃的`);
+    netSend({type:'action',text:`${S.name} 在菜園收成${c.name} ${c.icon}`});
+    beep(980,.2,'triangle',.09); gardenSync(); refreshHUD(); gardenRender();
+  });
+  const fenceBtn=$('buildFence');
+  if(fenceBtn) fenceBtn.onclick=()=>{
+    if(S.inv.wood<8) return; S.inv.wood-=8; S.garden.fence=true;
+    toast('🚧 菜園圍欄蓋好了'); beep(760,.16,'triangle',.08);
+    gardenSync(); refreshHUD(); gardenRender();
+  };
+  const expandBtn=$('expandGarden');
+  if(expandBtn) expandBtn.onclick=()=>{
+    if(S.inv.wood<6||S.inv.stone<2) return;
+    S.inv.wood-=6; S.inv.stone-=2; S.garden.expanded++;
+    toast(`🌱 開墾新菜畦！現在共 ${gardenPlotCount()} 塊`);
+    beep(860,.16,'triangle',.08); gardenSync(); refreshHUD(); gardenRender();
+  };
+  const seedBtn=$('buySeeds');
+  if(seedBtn) seedBtn.onclick=()=>{
+    if(S.inv.wood<2) return;
+    if(!canAddToBackpack('seed',5)){ toast(backpackFullHint()); return; }
+    S.inv.wood-=2; S.inv.seed+=5;
+    toast(`🌱 種子 +5（共 ${S.inv.seed} 顆）`); refreshHUD(); gardenRender(); save(true);
+  };
+}
+function openGarden(){ refreshGardenVisuals(); gardenRender(); $('gardenPanel').classList.remove('hidden'); }
+// ---------- 地圖隨機撿拾（補給箱） ----------
+const loots=[];
+const claimedLootIds=new Set();
+let lootSeq=0;
+const LOOT_TABLES=[
+  {id:'crate',name:'補給箱',icon:'📦',color:0xb98a58,weight:34,
+   roll:()=>({wood:6+Math.random()*8|0,stone:3+Math.random()*5|0,iron:2+Math.random()*4|0})},
+  {id:'supply',name:'食物補給',icon:'🥫',color:0x3e7d5a,weight:24,
+   roll:()=>({berry:2+Math.random()*3|0,grilledFish:1,seed:2+Math.random()*3|0})},
+  {id:'ammo',name:'彈藥箱',icon:'🧨',color:0x4a5568,weight:18,
+   roll:()=>({ammo:24+Math.random()*25|0,iron:2+Math.random()*3|0})},
+  {id:'parts',name:'改裝零件箱',icon:'⚙️',color:0xd97706,weight:16,
+   roll:()=>({part:2+Math.random()*4|0,iron:3+Math.random()*4|0})},
+  {id:'rare',name:'稀有寶箱',icon:'🎁',color:0x8e2a5c,weight:8,
+   roll:()=>({part:5+Math.random()*5|0,hide:2,seed:4,ammo:36})},
+];
+function rollLootTable(){
+  const total=LOOT_TABLES.reduce((a,t)=>a+t.weight,0);
+  let r=Math.random()*total;
+  for(const t of LOOT_TABLES){ r-=t.weight; if(r<=0) return t; }
+  return LOOT_TABLES[0];
+}
+function lootSpawnPos(){
+  for(let t=0;t<50;t++){
+    const zone=ZONES[Math.random()*ZONES.length|0];
+    const [x,z]=scatterPos(zone.x,zone.z,zone.r*.85);
+    if(Math.hypot(x,z)<WORLD_R-10
+      &&Math.hypot(x-LAKE.x,z-LAKE.z)>LAKE.r+4
+      &&Math.hypot(x-POND.x,z-POND.z)>POND.r+4
+      &&Math.hypot(x-PARKING_POS.x,z-PARKING_POS.z)>9
+      &&Math.hypot(x-GARDEN_POS.x,z-GARDEN_POS.z)>9) return [x,z];
+  }
+  return [60,-40];
+}
+function spawnLoot(x,z){
+  const table=rollLootTable();
+  const [lx,lz]=(x===undefined)?lootSpawnPos():[x,z];
+  const g=new THREE.Group();
+  const mat=new THREE.MeshStandardMaterial({color:table.color,roughness:.65});
+  g.add(box(1.05,.72,.8,mat,0,.42,0));
+  g.add(box(1.14,.16,.88,M.woodDark,0,.84,0));
+  g.add(box(.16,.78,.84,M.woodDark,0,.44,0));
+  g.add(box(.3,.24,.08,new THREE.MeshStandardMaterial({color:0xd9a441,metalness:.75,roughness:.3}),0,.62,.44));
+  const beam=new THREE.Mesh(new THREE.CylinderGeometry(.32,.55,7,12,1,true),
+    new THREE.MeshBasicMaterial({color:table.id==='rare'?0xff8fab:0xffe9a8,transparent:true,opacity:.16,side:THREE.DoubleSide,depthWrite:false}));
+  beam.position.y=3.8; g.add(beam);
+  const label=nameSprite(`${table.icon} ${table.name}`,'#ffe9b8');
+  label.position.y=1.75; label.scale.set(2.1,.52,1); g.add(label);
+  g.position.set(lx,groundH(lx,lz),lz); g.rotation.y=rand(0,6.28);
+  scene.add(g);
+  const loot={id:`loot-${Date.now().toString(36)}-${lootSeq++}-${Math.random().toString(36).slice(2,7)}`,
+    table:table.id,name:table.name,icon:table.icon,contents:table.roll(),group:g,beam,phase:rand(0,6.28)};
+  loots.push(loot);
+  return loot;
+}
+for(let i=0;i<26;i++) spawnLoot();
+function nearestLoot(){
+  let best=null,bd=3.4;
+  for(const loot of loots){
+    const d=dist2D(player.position,loot.group.position);
+    if(d<bd){ bd=d; best=loot; }
+  }
+  return best;
+}
+function removeLoot(loot,respawn=true){
+  const i=loots.indexOf(loot); if(i>=0) loots.splice(i,1);
+  scene.remove(loot.group);
+  if(respawn) setTimeout(()=>spawnLoot(),rand(150000,330000)); // 2.5–5.5 分鐘後別處刷新
+}
+function pickupLoot(loot){
+  let took=[],left=false;
+  for(const [item,n] of Object.entries(loot.contents)){
+    if(n<=0) continue;
+    const added=addToBackpack(item,n);
+    if(added>0) took.push(`${ITEM_DEFS[item].icon}${ITEM_DEFS[item].name}×${added}`);
+    loot.contents[item]-=added;
+    if(loot.contents[item]>0) left=true;
+  }
+  if(!took.length){ toast(backpackFullHint(),4200); return; }
+  beep(1020,.2,'triangle',.09);
+  toast(`🎁 撿到${loot.name}：${took.join('、')}${left?'（背包滿了，剩下的還在箱子裡）':''}`,4200);
+  refreshHUD(); save(true);
+  if(!left){
+    claimedLootIds.add(loot.id);
+    netSend({type:'loot',lootId:loot.id,text:`${S.name} 撿了${loot.name} ${loot.icon}`});
+    removeLoot(loot);
+  }
+}
 const RECIPES=[
   {id:'grilledFish',name:'🍽️ 香烤湖魚',need:{fish:1},desc:'飽食 +45'},
   {id:'stew',name:'🍲 野味燉肉',need:{meat:1,berry:1},desc:'飽食 +70、生命 +15'},
   {id:'grilledFish',name:'🍢 烤肉串',need:{meat:1},desc:'飽食 +50（成品計入烤魚欄）'},
+  {id:'vegSoup',name:'🥣 蔬菜湯',need:{tomato:1,cabbage:1},desc:'飽食 +65、生命 +18（菜園蔬菜）'},
+  {id:'grilledCorn',name:'🍢 烤玉米',need:{corn:1},desc:'飽食 +55（菜園玉米）'},
+  {id:'pumpkinStew',name:'🍛 南瓜燉肉',need:{pumpkin:1,meat:1},desc:'飽食 +85、生命 +25（菜園南瓜）'},
 ];
 function cookRender(){
   $('recipes').innerHTML=RECIPES.map((r,i)=>
@@ -1672,6 +2332,8 @@ addEventListener('keydown',e=>{
   if(k==='t') openVehicleStorage();
   if(k==='m') toggleMap();
   if(k==='c') $('craftPanel').classList.contains('hidden')?openCraft():$('craftPanel').classList.add('hidden');
+  if(k==='p') $('garagePanel').classList.contains('hidden')?openGarage():$('garagePanel').classList.add('hidden');
+  if(k==='j') $('gardenPanel').classList.contains('hidden')?openGarden():$('gardenPanel').classList.add('hidden');
   if(k==='g') $('wardrobePanel').classList.contains('hidden')?openWardrobe():$('wardrobePanel').classList.add('hidden');
   if(k==='v') toggleCamMode();
   if(k==='l'&&S.vehicle){ S.headlights=!(S.headlights??(sun.intensity<.45));
@@ -1722,6 +2384,8 @@ $('btnMap').onclick=()=>toggleMap();
 $('replayTutorialBtn').onclick=()=>{ $('helpPanel').classList.add('hidden'); startTutorial(); };
 $('btnCraft').onclick=()=>openCraft();
 $('btnWardrobe').onclick=()=>openWardrobe();
+$('btnGarage').onclick=()=>openGarage();
+$('btnGarden').onclick=()=>openGarden();
 $('btnWeapon').onclick=()=>cycleWeapon();
 $('btnCam').onclick=()=>toggleCamMode();
 $('minimap').onclick=()=>toggleMap();
@@ -1761,15 +2425,21 @@ function eatItem(item){
   return true;
 }
 function eat(){
-  for(const item of ['stew','grilledFish','berry','fish','meat'])
+  for(const item of ['pumpkinStew','stew','vegSoup','grilledCorn','grilledFish','tomato','cabbage','carrot','corn','pumpkin','berry','fish','meat'])
     if(eatItem(item)) return;
   toast('🎒 沒東西可吃，去釣魚打獵吧');
 }
 function nearestInteract(){
   const p=player.position;
   if(S.vehicle) return {kind:'exitVehicle',label:`E 下${S.vehicle.name}`};
+  const loot=nearestLoot();
+  if(loot) return {kind:'loot',loot,label:`E 撿${loot.name} ${loot.icon}`};
   for(const v of vehicles) if(dist2D(p,v.group.position)<3.4)
-    return {kind:'vehicle',v,label:`E 駕駛${v.name} 🚗`};
+    return {kind:'vehicle',v,label:`E 駕駛${v.name} ${v.icon}`};
+  if(Math.hypot(p.x-PARKING_POS.x,p.z-PARKING_POS.z)<8.5)
+    return {kind:'garage',label:'E 車庫・選車／改裝 🚙'};
+  if(Math.hypot(p.x-GARDEN_POS.x,p.z-GARDEN_POS.z)<8)
+    return {kind:'garden',label:'E 家園菜園・種菜 🌱'};
   for(const gs of GAS_STATIONS) if(Math.hypot(p.x-gs.x,p.z-gs.z)<9)
     return {kind:'refuel',gs,label:`E ${gs.name}加油 ⛽（目前 ${Math.round(S.fuel)}%）`};
   for(const b of BENCHES) if(Math.hypot(p.x-b.x,p.z-b.z)<3.4)
@@ -1804,6 +2474,9 @@ function interact(){
     S.fuel=100; beep(520,.25,'triangle',.08);
     toast(`⛽ ${it.gs.name}加滿油！免費的，安心兜風`); save(true); return;
   }
+  if(it.kind==='loot'){ pickupLoot(it.loot); return; }
+  if(it.kind==='garage'){ openGarage(); return; }
+  if(it.kind==='garden'){ openGarden(); return; }
   if(it.kind==='craft'){ openCraft(); return; }
   if(it.kind==='cook'){ cookRender(); $('cookPanel').classList.remove('hidden'); return; }
   if(it.kind==='fish'){ startFishing(); return; }
@@ -1943,8 +2616,29 @@ function ensureRemote(m){
   }
   return av;
 }
+function syncRemoteVehicle(av,m){
+  const kind=['car','moto','truck'].includes(m.veh)?m.veh:null;
+  if(!kind){
+    if(av.userData.vehicleGroup){ scene.remove(av.userData.vehicleGroup); av.userData.vehicleGroup=null; av.userData.vehicleSig=''; }
+    av.visible=true; return;
+  }
+  const model=vehicleModel(kind,m.vehModel);
+  const mods=cleanMods({[model.id]:m.vehMods||{}})[model.id]||defaultMods();
+  const sig=`${kind}|${model.id}|${JSON.stringify(mods)}`;
+  if(av.userData.vehicleSig!==sig){
+    if(av.userData.vehicleGroup) scene.remove(av.userData.vehicleGroup);
+    const g=buildVehicleGroup(kind,model.id,mods);
+    scene.add(g); av.userData.vehicleGroup=g; av.userData.vehicleSig=sig;
+  }
+  const g=av.userData.vehicleGroup;
+  g.position.copy(av.position); g.position.y=groundH(av.position.x,av.position.z);
+  g.rotation.y=av.rotation.y;
+  av.visible=true; // driver sits on/in it (approx)
+  av.position.y=g.position.y+(kind==='truck'?.85:kind==='car'?.15:.55);
+}
 function removeRemote(id,name){
   const av=remotes.get(id); if(!av) return;
+  if(av.userData.vehicleGroup) scene.remove(av.userData.vehicleGroup);
   scene.remove(av); remotes.delete(id);
   toast(`👋 ${name||av.userData.remoteName||'隊友'} 離開房間了`,3000);
 }
@@ -1954,6 +2648,17 @@ function handleNetMessage(m){
     (m.players||[]).forEach(p=>handleNetMessage({type:'state',...p}));
     let added=0; (m.builds||[]).forEach(b=>{ if(addRemoteBuild(b)) added++; });
     if(added) toast(`🏠 同步了房間裡的 ${added} 個建築`,3200);
+    if(m.garden){
+      const incoming=cleanGarden(m.garden);
+      // shared garden: adopt room state (partner's crops are real)
+      if(incoming.plots.some(pl=>pl.crop)||incoming.expanded||incoming.fence){
+        S.garden=incoming; refreshGardenVisuals(); gardenRender(); save(true);
+      }
+    }
+    if(Array.isArray(m.claimedLoot)) for(const id of m.claimedLoot){
+      claimedLootIds.add(id);
+      const loot=loots.find(l=>l.id===id); if(loot) removeLoot(loot,false);
+    }
     if(m.vehicleStorage){
       S.vehicleStorage=cleanVehicleStorage(m.vehicleStorage);
       refreshHUD(); backpackRender(); save(true);
@@ -1963,7 +2668,7 @@ function handleNetMessage(m){
   else if(m.type==='join'){ ensureRemote(m); toast(`💚 ${m.name||'隊友'} 加入房間 ${S.room}`,3400);
     netSend({type:'state',x:+player.position.x.toFixed(2),y:+player.position.y.toFixed(2),
       z:+player.position.z.toFixed(2),rot:+player.rotation.y.toFixed(3),speed:0,
-      outfit:S.outfit,weapon:S.weapon}); }
+      outfit:S.outfit,weapon:S.weapon,...vehicleNetFields()}); }
   else if(m.type==='leave') removeRemote(m.from,m.name);
   else if(m.type==='state'){
     const av=ensureRemote(m);
@@ -1971,6 +2676,21 @@ function handleNetMessage(m){
     av.userData.netSpeed=m.speed||0;
     if(OUTFIT_IDS.has(m.outfit)&&av.userData.outfitId!==m.outfit) applyOutfit(av,m.outfit);
     if(WEAPONS[m.weapon]) setHeldWeapon(av,m.weapon);
+    syncRemoteVehicle(av,m);
+  }
+  else if(m.type==='loot'){
+    claimedLootIds.add(m.lootId);
+    const loot=loots.find(l=>l.id===m.lootId);
+    if(loot) removeLoot(loot);
+    if(m.text) toast('💬 '+m.text,3200);
+  }
+  else if(m.type==='garden'){
+    if(m.mode==='seed'&&S.garden.plots.some(pl=>pl.crop)){
+      netSend({type:'garden',mode:'update',garden:cleanGarden(S.garden)});
+    } else {
+      S.garden=cleanGarden(m.garden); refreshGardenVisuals(); gardenRender(); save(true);
+      if(m.text) toast('💬 '+m.text,2600);
+    }
   }
   else if(m.type==='build'){ if(addRemoteBuild(m)) toast('💬 '+(m.text||`${m.name||'隊友'} 蓋了東西`),3200); }
   else if(m.type==='builds'){ let n=0; (m.builds||[]).forEach(b=>{ if(addRemoteBuild(b)) n++; });
@@ -1990,6 +2710,14 @@ function seedBuilds(){
   netSend({type:'builds',builds:placed.slice(0,200).map(p=>({piece:p.type,
     x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:+(p.rot||0).toFixed(3)}))});
 }
+function vehicleNetFields(){
+  if(!S.vehicle) return {veh:null};
+  const kind=S.vehicle.kind, modelId=S.vehicleSel[kind];
+  return {veh:kind,vehModel:modelId,vehMods:modsFor(modelId)};
+}
+function seedGarden(){
+  netSend({type:'garden',mode:'seed',garden:cleanGarden(S.garden)});
+}
 function seedVehicleStorage(){
   netSend({type:'storage',mode:'seed',
     vehicleStorage:cleanVehicleStorage(S.vehicleStorage)});
@@ -1999,7 +2727,7 @@ function setupBroadcast(){
     netOnline=false;
     net=new BroadcastChannel('dawn-home-'+S.room);
     net.onmessage=e=>handleNetMessage(e.data);
-    netSend({type:'hello'}); seedBuilds(); seedVehicleStorage();
+    netSend({type:'hello'}); seedBuilds(); seedVehicleStorage(); seedGarden();
   }catch(e){ /* no transport: solo + AI partner */ }
 }
 function setupNet(){
@@ -2010,7 +2738,7 @@ function setupNet(){
   let errors=0, opened=false;
   const es=new EventSource(`${netBase()}/events?playerId=${myId}&name=${encodeURIComponent(S.name)}`);
   net=es;
-  es.onopen=()=>{ opened=true; errors=0; netSend({type:'hello'}); seedBuilds(); seedVehicleStorage(); };
+  es.onopen=()=>{ opened=true; errors=0; netSend({type:'hello'}); seedBuilds(); seedVehicleStorage(); seedGarden(); };
   es.onmessage=e=>{ try{ handleNetMessage(JSON.parse(e.data)); }catch(err){} };
   es.onerror=()=>{
     errors++;
@@ -2098,6 +2826,10 @@ function drawMapCanvas(c,big){
   dot(152,132,'#ffffff',big?5:2.8);       // bell tower
   dot(172,-108,'#ffffff',big?5:2.8);      // windmill
   dot(-146,108,'#ff5f6d',big?5:2.8);      // lighthouse
+  dot(PARKING_POS.x,PARKING_POS.z,'#ffd166',big?7:3.6); // 車庫停車區
+  dot(GARDEN_POS.x,GARDEN_POS.z,'#7dff8a',big?7:3.6);   // 菜園
+  if(big) for(const loot of loots) dot(loot.group.position.x,loot.group.position.z,
+    loot.table==='rare'?'#ff8fab':'rgba(255,233,168,.75)',3.2); // 補給箱（低調標記）
   vehicles.forEach(v=>{ x.fillStyle='#ff5f6d';
     const r=big?6:3; x.fillRect(px(v.group.position.x)-r/2,py(v.group.position.z)-r/2,r,r); });
   if(big){
@@ -2119,7 +2851,10 @@ function drawMapCanvas(c,big){
   x.strokeStyle='rgba(255,217,138,.65)'; x.lineWidth=2;
   x.beginPath(); x.arc(C,C,C-3,0,6.29); x.stroke();
   if(big){ x.fillStyle='#fff8e6'; x.font='bold 20px sans-serif'; x.textAlign='center';
-    x.fillText('🧭 北',C,26); }
+    x.fillText('🧭 北',C,26);
+    x.font='bold 15px "Noto Sans TC",sans-serif';
+    x.fillText('🚙 車庫',px(PARKING_POS.x),py(PARKING_POS.z)-14);
+    x.fillText('🌱 菜園',px(GARDEN_POS.x),py(GARDEN_POS.z)-14); }
 }
 function drawMinimap(){
   drawMapCanvas($('minimap'),false);
@@ -2171,8 +2906,11 @@ function update(dt){
     const gasIn=clamp(-iz,0,1), brakeIn=clamp(iz,0,1), steerIn=clamp(-ix,-1,1);
     v.throttle=THREE.MathUtils.lerp(v.throttle,gasIn,1-Math.pow(.02,dt));
     const hasFuel=S.fuel>0;
+    const offroad=!nearRoad(g.position.x,g.position.z)
+      &&Math.hypot(g.position.x-PARKING_POS.x,g.position.z-PARKING_POS.z)>10;
+    const effMax=v.maxSpeed*(offroad?.72+modsFor(S.vehicleSel[v.kind]).tires*.14:1);
     if(gasIn>0&&hasFuel){
-      const taper=clamp(1-Math.max(0,v.speed)/v.maxSpeed,.12,1);
+      const taper=clamp(1-Math.max(0,v.speed)/effMax,.12,1);
       v.speed+=v.throttle*v.accel*taper*dt;
       S.fuel=clamp(S.fuel-dt*(.14+v.throttle*.3)*(v.kind==='truck'?1.5:1),0,100);
       if(S.fuel<=0) toast('⛽ 沒油了！滑行到加油站，或下車走過去加油');
@@ -2185,7 +2923,7 @@ function update(dt){
     if(keys[' ']) v.speed-=v.speed*3.4*dt;                            // hand brake
     v.speed-=v.speed*(gasIn>0?.055:.32)*dt;                           // rolling drag
     if(Math.abs(v.speed)<.04&&gasIn===0&&brakeIn===0) v.speed=0;
-    v.speed=clamp(v.speed,-v.maxSpeed*.32,v.maxSpeed);
+    v.speed=clamp(v.speed,-v.maxSpeed*.32,Math.max(effMax,Math.abs(v.speed)-dt*6));
     const steerMax=clamp(1.15-Math.abs(v.speed)/v.maxSpeed*.78,.34,1.15);
     const steerTarget=steerIn*steerMax;
     v.steer=THREE.MathUtils.lerp(v.steer,steerTarget,
@@ -2301,7 +3039,19 @@ function update(dt){
   }
   remotes.forEach(av=>{ // smooth toward last synced position (~8Hz updates)
     av.position.lerp(av.userData.target,1-Math.pow(.001,dt));
+    if(av.userData.vehicleGroup){
+      av.userData.vehicleGroup.position.set(av.position.x,
+        groundH(av.position.x,av.position.z),av.position.z);
+      av.userData.vehicleGroup.rotation.y=av.rotation.y;
+    }
     animatePerson(av,av.userData.netSpeed||0,dt,false); });
+  // random loot sparkle/bob
+  for(const loot of loots){
+    loot.group.position.y=groundH(loot.group.position.x,loot.group.position.z)
+      +.06+Math.sin(t*2.2+loot.phase)*.05;
+    loot.group.rotation.y+=dt*.35;
+    loot.beam.material.opacity=.11+Math.sin(t*2.6+loot.phase)*.05;
+  }
 
   // ---- animals ----
   for(const a of animals){
@@ -2408,9 +3158,9 @@ function update(dt){
     lastNetSend=performance.now();
     netSend({type:'state',x:+player.position.x.toFixed(2),y:+player.position.y.toFixed(2),
       z:+player.position.z.toFixed(2),rot:+player.rotation.y.toFixed(3),speed:+playerSpeed.toFixed(2),
-      veh:S.vehicle?S.vehicle.kind:null,outfit:S.outfit,weapon:S.weapon});
+      outfit:S.outfit,weapon:S.weapon,...vehicleNetFields()});
   }
-  saveTimer+=dt; if(saveTimer>9){ saveTimer=0; if(S.started) save(); }
+  saveTimer+=dt; if(saveTimer>9){ saveTimer=0; if(S.started){ save(); refreshGardenVisuals(); } }
 }
 function loop(){
   requestAnimationFrame(loop);
@@ -2623,6 +3373,9 @@ $('startBtn').onclick=()=>{
   if(!S.tutorialDone) startTutorial();
   beep(660,.15,'triangle',.07); setTimeout(()=>beep(880,.18,'triangle',.07),160);
 };
-window.__dawnHome={S,player,partner,vehicles,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS};
+window.__dawnHome={S,player,partner,vehicles,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS,VEHICLE_MODELS,MOD_DEFS,PAINTS,CROPS,
+  openGarage,garageRender,openGarden,gardenRender,loots,spawnLoot,pickupLoot,nearestLoot,
+  cropStage,refreshGardenVisuals,gardenPlotCount,PARKING_POS,GARDEN_POS,modsFor,
+  rebuildVehicle,refreshAllVehicles,vehicleStorageCapacity};
 refreshHUD();
 loop();

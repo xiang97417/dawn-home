@@ -139,3 +139,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
 .tutorialBtns button{flex:1;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.12);color:#fff;font-size:15px;font-weight:800;cursor:pointer}
 #tutorialNext{background:linear-gradient(90deg,#f7971e,#ffd200);color:#3a2400;border:none}
 @media(max-width:640px){#backpackGrid,#vehicleGrid{grid-template-columns:repeat(5,1fr)}.bagSlot{min-height:66px}.bagSlot .bagIcon{font-size:24px}#tutorialPanel{bottom:118px}}
+
+/* ---- garage / garden ---- */
+#garageTabs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
+.garageH{color:#ffd98a;margin:16px 0 8px;font-size:16px}
+.paintSwatch{display:inline-block;width:20px;height:20px;border-radius:6px;border:1.5px solid rgba(255,255,255,.55);vertical-align:-4px;margin-right:6px}
+#paintList{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.paintBtn{width:38px;height:38px;border-radius:12px;border:2px solid rgba(255,255,255,.35);cursor:pointer}
+.paintBtn.sel{border-color:#ffd98a;box-shadow:0 0 0 3px rgba(255,217,138,.45)}
+#gardenList .bagActions{margin-top:7px}

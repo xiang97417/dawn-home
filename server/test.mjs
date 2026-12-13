@@ -95,13 +95,20 @@ try {
   const token = login.json.token;
   let sv = await api('/api/save', { token });
   check('no cloud save yet', sv.status === 200 && sv.json.save === null);
-  const saveV2 = { version: 4, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
-    inv: { wood: 30, stone: 9, iron: 7, ammo: 48, fish: 2, meat: 1, grilledFish: 1, stew: 0, berry: 4, hide: 1 },
+  const saveV2 = { version: 5, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
+    inv: { wood: 30, stone: 9, iron: 7, ammo: 48, fish: 2, meat: 1, grilledFish: 1, stew: 0, berry: 4, hide: 1, seed: 9, part: 4, tomato: 3, pumpkin: 1, vegSoup: 2 },
     hp: 88, hunger: 66, day: 3, time: 14.5, weapon: 'sniper',
     weapons: ['bow', 'pistol', 'sniper', 'bogus-gun'], outfit: 'hanfu', camMode: 'first', fuel: 63,
     backpackTier: 2, tutorialDone: true,
+    vehicleSel: { car: 'sports', moto: 'bogus', truck: 'tanker' },
+    ownedVehicles: ['sports', 'tanker', 'bogus-car'],
+    vehicleMods: { sports: { paint: 0xffd166, spoiler: true, engine: 9, storage: 2, hack: true },
+      'bogus-car': { engine: 3 } },
+    garden: { expanded: 2, fence: true, plots: [
+      { crop: 'tomato', plantedAt: 123.5, watered: true },
+      { crop: 'bogus', plantedAt: 1 }, { crop: 'pumpkin', plantedAt: 99 }] },
     vehicleStorage: {
-      moto: { wood: 9999, bogus: 5, weapon_pistol: 2 }, // 40 slots: wood capped 2000
+      moto: { wood: 99999, bogus: 5, weapon_pistol: 2 }, // 140 slots (40+storage mods): wood capped 7000
       car: { fish: 25, weapon_rifle: 1 },
       truck: { iron: 120, stew: 3, weapon_bow: 1, weapon_sniper: 1 },
       plane: { wood: 999 },
@@ -121,9 +128,9 @@ try {
     && JSON.stringify(sv.json.save.weapons) === JSON.stringify(['bow', 'pistol', 'sniper'])
     && sv.json.save.camMode === 'first' && sv.json.save.fuel === 63,
     JSON.stringify(sv.json.save.weapons));
-  check('cloud save keeps backpack tier/tutorial, vehicle storage validated+capped (moto 40<car 100<truck 240)',
+  check('cloud save keeps backpack tier/tutorial, vehicle storage validated+capped (base+storage mods)',
     sv.json.save.backpackTier === 2 && sv.json.save.tutorialDone === true
-    && sv.json.save.vehicleStorage.moto.wood === 2000
+    && sv.json.save.vehicleStorage.moto.wood === 7000
     && !('bogus' in sv.json.save.vehicleStorage.moto)
     && !('weapon_pistol' in sv.json.save.vehicleStorage.moto)
     && sv.json.save.vehicleStorage.car.fish === 25
@@ -133,6 +140,22 @@ try {
     && !('weapon_bow' in sv.json.save.vehicleStorage.truck)
     && !('plane' in sv.json.save.vehicleStorage),
     JSON.stringify(sv.json.save.vehicleStorage));
+  check('cloud save v5: vehicle selection/owned/mods/garden validated',
+    sv.json.save.vehicleSel.car === 'sports' && sv.json.save.vehicleSel.moto === 'scooter'
+    && sv.json.save.vehicleSel.truck === 'tanker'
+    && sv.json.save.ownedVehicles.includes('sports')
+    && !sv.json.save.ownedVehicles.includes('bogus-car')
+    && sv.json.save.vehicleMods.sports.paint === 0xffd166
+    && sv.json.save.vehicleMods.sports.spoiler === true
+    && sv.json.save.vehicleMods.sports.engine === 3
+    && !('bogus-car' in sv.json.save.vehicleMods)
+    && sv.json.save.garden.expanded === 2 && sv.json.save.garden.fence === true
+    && sv.json.save.garden.plots[0].crop === 'tomato'
+    && sv.json.save.garden.plots[1].crop === null
+    && sv.json.save.garden.plots[2].crop === 'pumpkin'
+    && sv.json.save.inv.seed === 9 && sv.json.save.inv.part === 4
+    && sv.json.save.inv.tomato === 3,
+    JSON.stringify(sv.json.save.vehicleSel));
   const stale = { ...saveV2, updatedAt: 1_600_000_000_000, inv: { ...saveV2.inv, wood: 1 } };
   sv = await api('/api/save', { method: 'PUT', token, body: { save: stale } });
   check('stale save cannot overwrite newer (conflict + newer returned)',
@@ -187,13 +210,13 @@ try {
 
   // shared vehicle storage: A seeds, B gets it; B updates, A sees removal
   await post('HOME417', { from: 'playerA1', name: '云卿', type: 'storage', mode: 'seed',
-    vehicleStorage: { moto: { wood: 20 }, car: { fish: 5 }, truck: { iron: 99999, hack: 3 } } });
+    vehicleStorage: { moto: { wood: 20 }, car: { fish: 5 }, truck: { iron: 999999, hack: 3 } } });
   const stor1 = await b.waitFor((m) => m.type === 'storage' && m.vehicleStorage?.car?.fish === 5);
-  check('B receives shared vehicle storage seed (truck capped 240 slots, junk dropped)',
-    !!stor1 && stor1.vehicleStorage.truck.iron === 12000 && !('hack' in stor1.vehicleStorage.truck),
+  check('B receives shared vehicle storage seed (truck capped 340 slots w/ mods, junk dropped)',
+    !!stor1 && stor1.vehicleStorage.truck.iron === 17000 && !('hack' in stor1.vehicleStorage.truck),
     JSON.stringify(stor1?.vehicleStorage));
   await post('HOME417', { from: 'playerB2', name: '莛芸', type: 'storage', mode: 'update',
-    vehicleStorage: { moto: { wood: 20 }, car: {}, truck: { iron: 12000 } },
+    vehicleStorage: { moto: { wood: 20 }, car: {}, truck: { iron: 17000 } },
     text: '莛芸 從車上拿了魚 🚙' });
   const stor2 = await a.waitFor((m) => m.type === 'storage' && m.from === 'playerB2');
   check('A sees partner take from shared trunk (fish gone)',
@@ -210,6 +233,36 @@ try {
   check('joiner seed does not overwrite shared trunk (server replies real contents)',
     !!stor3 && stor3.vehicleStorage.moto.wood === 20 && !('wood' in (stor3.vehicleStorage.car || {})));
   d.close();
+
+  // vehicle model + mods sync (partner sees chosen vehicle)
+  await post('HOME417', { from: 'playerA1', name: '云卿', type: 'state', x: 19, y: 1, z: -13, rot: 0, speed: 8,
+    veh: 'car', vehModel: 'sports', vehMods: { paint: 0xffd166, spoiler: true, engine: 2, hack: 1 },
+    outfit: 'cowboy', weapon: 'shotgun' });
+  const vst = await b.waitFor((m) => m.type === 'state' && m.vehModel === 'sports');
+  check('B sees A chosen vehicle model + paint/mods (junk dropped)',
+    !!vst && vst.vehMods.paint === 0xffd166 && vst.vehMods.spoiler === true
+    && vst.vehMods.engine === 2 && !('hack' in vst.vehMods));
+  // garden sync: A seeds crops, B updates harvest, late joiner snapshot
+  await post('HOME417', { from: 'playerA1', name: '云卿', type: 'garden', mode: 'seed',
+    garden: { expanded: 1, fence: true, plots: [{ crop: 'corn', plantedAt: 50, watered: true }, { crop: 'bogus' }] } });
+  const gd1 = await b.waitFor((m) => m.type === 'garden' && m.from === 'playerA1');
+  check('B receives shared garden (invalid crop cleaned)',
+    !!gd1 && gd1.garden.plots[0].crop === 'corn' && gd1.garden.plots[1].crop === null
+    && gd1.garden.fence === true);
+  // loot claim sync + dedupe
+  await post('HOME417', { from: 'playerB2', name: '莛芸', type: 'loot', lootId: 'loot-test-123', text: '莛芸 撿了改裝零件箱 ⚙️' });
+  const lt = await a.waitFor((m) => m.type === 'loot' && m.lootId === 'loot-test-123');
+  check('A sees B claim random loot', !!lt && lt.text.includes('改裝零件'));
+  const e = sseClient('HOME417', 'playerE5', '阿哲');
+  await e.ready;
+  const snapE = await e.waitFor((m) => m.type === 'snapshot');
+  check('later joiner snapshot has garden + claimed loot + vehicle model',
+    snapE?.garden?.plots?.[0]?.crop === 'corn'
+    && snapE?.claimedLoot?.includes('loot-test-123')
+    && snapE?.players?.some((pl) => pl.vehModel === 'sports'));
+  e.close();
+  check('bad lootId rejected',
+    (await post('HOME417', { from: 'playerB2', type: 'loot', lootId: 'x!' })).status === 400);
 
   // validation
   check('bad room code rejected', (await post('x!', { from: 'playerA1', type: 'hello' })).status === 400);

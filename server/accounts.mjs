@@ -21,16 +21,54 @@ import { promisify } from 'node:util';
 
 const scryptAsync = promisify(scrypt);
 const USERNAME_RE = /^[\p{L}\p{N}_-]{3,24}$/u;
-const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp']);
-const INV_KEYS = ['wood', 'stone', 'iron', 'ammo', 'fish', 'meat', 'grilledFish', 'stew', 'berry', 'hide'];
+const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp', 'gardenBed', 'fence']);
+const INV_KEYS = ['wood', 'stone', 'iron', 'ammo', 'fish', 'meat', 'grilledFish', 'stew', 'berry', 'hide', 'seed', 'part', 'tomato', 'cabbage', 'carrot', 'corn', 'pumpkin', 'vegSoup', 'grilledCorn', 'pumpkinStew'];
 const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const ITEM_STACKS = { wood:50, stone:50, iron:50, hide:20, ammo:100,
-  fish:20, meat:20, berry:20, grilledFish:20, stew:20 };
-const VEHICLE_STORAGE_SLOTS = { moto:40, car:100, truck:240 };
+  fish:20, meat:20, berry:20, grilledFish:20, stew:20, seed:50, part:50,
+  tomato:20, cabbage:20, carrot:20, corn:20, pumpkin:20,
+  vegSoup:20, grilledCorn:20, pumpkinStew:20 };
+// Base slots moto40<car100<truck240, + up to 100 from storage mods.
+const VEHICLE_STORAGE_SLOTS = { moto:140, car:200, truck:340 };
+const VEHICLE_MODELS = { car:['hatch','sedan','suv','pickup','sports','van'],
+  moto:['scooter','street','cruiser','dirt'], truck:['box','flatbed','tanker','dump'] };
+const VEHICLE_MODEL_IDS = new Set(Object.values(VEHICLE_MODELS).flat());
+const PAINTS = new Set([0xc23b3b,0x2e6fb7,0x3e7d5a,0xd97706,0x8e2a5c,0xf2f0ea,0x23262e,0xffd166,0x37b6a2,0xff8fab,0x7a4fa3,0x8a5f33]);
+const CROP_IDS = new Set(['tomato','cabbage','carrot','corn','pumpkin']);
+export function cleanVehicleMods(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const id of VEHICLE_MODEL_IDS) {
+      const m = raw[id];
+      if (!m || typeof m !== 'object') continue;
+      out[id] = {
+        paint: PAINTS.has(m.paint) ? m.paint : null,
+        wheels: !!m.wheels, spoiler: !!m.spoiler, roof: !!m.roof,
+        bullbar: !!m.bullbar, exhaust: !!m.exhaust, decal: !!m.decal,
+        engine: Math.floor(clampNum(m.engine, 0, 3, 0)),
+        tires: Math.floor(clampNum(m.tires, 0, 2, 0)),
+        storage: Math.floor(clampNum(m.storage, 0, 3, 0)),
+      };
+    }
+  }
+  return out;
+}
+export function cleanGarden(raw) {
+  const plots = Array.from({ length: 12 }, () => ({ crop: null, plantedAt: 0, watered: false }));
+  if (raw && typeof raw === 'object' && Array.isArray(raw.plots)) {
+    raw.plots.slice(0, 12).forEach((pl, i) => {
+      if (pl && CROP_IDS.has(pl.crop)) plots[i] = { crop: pl.crop,
+        plantedAt: clampNum(pl.plantedAt, 0, 1e7, 0), watered: !!pl.watered };
+    });
+  }
+  return { plots,
+    expanded: Math.floor(clampNum(raw?.expanded, 0, 4, 0)),
+    fence: !!raw?.fence };
+}
 const MAX_BODY = 262_144; // saves with 500 builds fit comfortably
 const SESSION_TTL_MS = 180 * 24 * 3600_000; // stay logged in ~6 months
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 const clampNum = (v, lo, hi, dflt) => {
   const n = Number(v);
@@ -114,6 +152,13 @@ export function cleanSave(raw) {
     backpackTier: Math.floor(clampNum(raw.backpackTier, 0, 3, 0)),
     vehicleStorage: cleanVehicleStorage(raw.vehicleStorage),
     tutorialDone: !!raw.tutorialDone,
+    vehicleSel: Object.fromEntries(Object.entries(VEHICLE_MODELS).map(([kind, ids]) =>
+      [kind, ids.includes(raw.vehicleSel?.[kind]) ? raw.vehicleSel[kind] : ids[0]])),
+    ownedVehicles: [...new Set(['hatch', 'scooter', 'box',
+      ...(Array.isArray(raw.ownedVehicles)
+        ? raw.ownedVehicles.filter((id) => VEHICLE_MODEL_IDS.has(id)) : [])])],
+    vehicleMods: cleanVehicleMods(raw.vehicleMods),
+    garden: cleanGarden(raw.garden),
     builds,
     pos: {
       x: +clampNum(raw.pos?.x, -290, 290, 0).toFixed(2),

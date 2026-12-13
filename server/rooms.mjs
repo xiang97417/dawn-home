@@ -9,8 +9,8 @@
 
 const ROOM_CODE = /^[A-Za-z0-9_-]{3,16}$/;
 const PLAYER_ID = /^[A-Za-z0-9_-]{4,32}$/;
-const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp']);
-const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'storage', 'leave']);
+const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp', 'gardenBed', 'fence']);
+const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'storage', 'garden', 'loot', 'leave']);
 const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const WORLD_LIM = 290; // 大地圖 radius 258 + margin
@@ -19,8 +19,35 @@ const MAX_PLAYERS = 8;
 const MAX_BUILDS = 500;
 const MAX_BODY = 16_384;
 const ITEM_STACKS = { wood:50, stone:50, iron:50, hide:20, ammo:100,
-  fish:20, meat:20, berry:20, grilledFish:20, stew:20 };
-const VEHICLE_STORAGE_SLOTS = { moto:40, car:100, truck:240 }; // 機車 < 汽車 < 卡車
+  fish:20, meat:20, berry:20, grilledFish:20, stew:20, seed:50, part:50,
+  tomato:20, cabbage:20, carrot:20, corn:20, pumpkin:20,
+  vegSoup:20, grilledCorn:20, pumpkinStew:20 };
+const VEHICLE_STORAGE_SLOTS = { moto:140, car:200, truck:340 }; // base 40<100<240 + storage mods
+const VEHICLE_MODELS = { car:['hatch','sedan','suv','pickup','sports','van'],
+  moto:['scooter','street','cruiser','dirt'], truck:['box','flatbed','tanker','dump'] };
+const PAINTS = new Set([0xc23b3b,0x2e6fb7,0x3e7d5a,0xd97706,0x8e2a5c,0xf2f0ea,0x23262e,0xffd166,0x37b6a2,0xff8fab,0x7a4fa3,0x8a5f33]);
+const CROP_IDS = new Set(['tomato','cabbage','carrot','corn','pumpkin']);
+const LOOT_ID = /^[A-Za-z0-9_-]{6,64}$/;
+function cleanVehMods(m) {
+  if (!m || typeof m !== 'object') return null;
+  return { paint: PAINTS.has(m.paint) ? m.paint : null,
+    wheels: !!m.wheels, spoiler: !!m.spoiler, roof: !!m.roof,
+    bullbar: !!m.bullbar, exhaust: !!m.exhaust, decal: !!m.decal,
+    engine: Math.floor(clampNum(m.engine, 0, 3) ?? 0),
+    tires: Math.floor(clampNum(m.tires, 0, 2) ?? 0),
+    storage: Math.floor(clampNum(m.storage, 0, 3) ?? 0) };
+}
+function cleanGarden(raw) {
+  const plots = Array.from({ length: 12 }, () => ({ crop: null, plantedAt: 0, watered: false }));
+  if (raw && typeof raw === 'object' && Array.isArray(raw.plots)) {
+    raw.plots.slice(0, 12).forEach((pl, i) => {
+      if (pl && CROP_IDS.has(pl.crop)) plots[i] = { crop: pl.crop,
+        plantedAt: clampNum(pl.plantedAt, 0, 1e7) ?? 0, watered: !!pl.watered };
+    });
+  }
+  return { plots, expanded: Math.floor(clampNum(raw?.expanded, 0, 4) ?? 0),
+    fence: !!raw?.fence };
+}
 const ROOM_IDLE_MS = 10 * 60_000;
 const PLAYER_STALE_MS = 60_000;
 
@@ -75,7 +102,7 @@ export function createRooms({ now = () => Date.now() } = {}) {
     let room = rooms.get(code);
     if (!room && create) {
       if (rooms.size >= MAX_ROOMS) return null;
-      room = { players: new Map(), builds: [], buildKeys: new Set(), clients: new Set(), lastActive: now(), vehicleStorage: null };
+      room = { players: new Map(), builds: [], buildKeys: new Set(), clients: new Set(), lastActive: now(), vehicleStorage: null, garden: null, claimedLoot: new Set() };
       rooms.set(code, room);
     }
     return room ?? null;
@@ -94,9 +121,11 @@ export function createRooms({ now = () => Date.now() } = {}) {
       type: 'snapshot',
       players: [...room.players.values()]
         .filter((p) => p.id !== forId)
-        .map((p) => ({ from: p.id, name: p.name, x: p.x, y: p.y, z: p.z, rot: p.rot, speed: p.speed, outfit: p.outfit, weapon: p.weapon })),
+        .map((p) => ({ from: p.id, name: p.name, x: p.x, y: p.y, z: p.z, rot: p.rot, speed: p.speed, outfit: p.outfit, weapon: p.weapon, veh: p.veh ?? null, vehModel: p.vehModel ?? null, vehMods: p.vehMods ?? null })),
       builds: room.builds,
       vehicleStorage: room.vehicleStorage,
+      garden: room.garden,
+      claimedLoot: [...room.claimedLoot].slice(-200),
     };
   }
 
@@ -239,6 +268,25 @@ export function createRooms({ now = () => Date.now() } = {}) {
           vehicleStorage: room.vehicleStorage,
           text: cleanText(body.text, 120) }, from);
       }
+    } else if (type === 'garden') {
+      const incoming = cleanGarden(body.garden);
+      const roomHasCrops = room.garden?.plots?.some((pl) => pl.crop);
+      if (body.mode === 'seed' && roomHasCrops) {
+        broadcast(room, { type: 'garden', from: 'server', name: '系統', garden: room.garden });
+      } else {
+        room.garden = incoming;
+        broadcast(room, { type: 'garden', from, name, garden: room.garden,
+          text: cleanText(body.text, 120) }, from);
+      }
+    } else if (type === 'loot') {
+      const lootId = String(body.lootId ?? '');
+      if (!LOOT_ID.test(lootId)) { sendJson(res, 400, { error: 'invalid lootId' }); return true; }
+      if (!room.claimedLoot.has(lootId)) {
+        room.claimedLoot.add(lootId);
+        if (room.claimedLoot.size > 500) room.claimedLoot.delete(room.claimedLoot.values().next().value);
+        broadcast(room, { type: 'loot', from, name, lootId,
+          text: cleanText(body.text, 120) }, from);
+      }
     } else if (type === 'leave') {
       room.players.delete(from);
       broadcast(room, { type: 'leave', from, name }, from);
@@ -251,9 +299,13 @@ export function createRooms({ now = () => Date.now() } = {}) {
       }
       const outfit = OUTFIT_IDS.has(body.outfit) ? body.outfit : (player.outfit ?? 'tee');
       const weapon = WEAPON_IDS.has(body.weapon) ? body.weapon : (player.weapon ?? 'bow');
-      Object.assign(player, { x, y, z, rot, speed, outfit, weapon });
+      const veh = ['car', 'moto', 'truck'].includes(body.veh) ? body.veh : null;
+      const vehModel = veh && VEHICLE_MODELS[veh].includes(body.vehModel)
+        ? body.vehModel : (veh ? VEHICLE_MODELS[veh][0] : null);
+      const vehMods = veh ? cleanVehMods(body.vehMods) : null;
+      Object.assign(player, { x, y, z, rot, speed, outfit, weapon, veh, vehModel, vehMods });
       broadcast(room, { type: 'state', from, name, x, y, z, rot, speed, outfit, weapon,
-        veh: ['car', 'moto', 'truck'].includes(body.veh) ? body.veh : null }, from);
+        veh, vehModel, vehMods }, from);
     } else if (type === 'action') {
       const text = cleanText(body.text, 120);
       if (text) broadcast(room, { type: 'action', from, name, text }, from);
