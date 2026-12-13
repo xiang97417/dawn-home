@@ -169,6 +169,43 @@ function cleanWeaponSlots(raw,owned,weaponsDef){
     ?raw.secondary:(has('pistol')?'pistol':null);
   return {primary,secondary,melee:'melee'};
 }
+
+// ---- 1.9.1 big-map view math (pure: pan/zoom/tap, unit-tested) ----
+const MAP_ZOOM_MIN=1, MAP_ZOOM_MAX=7;
+function mapBaseScale(w,h,worldR){ return Math.min(w,h)/(2*worldR+28); }
+function mapClampView(v,w,h,worldR){
+  const zoom=clamp(v.zoom||1,MAP_ZOOM_MIN,MAP_ZOOM_MAX);
+  const scale=mapBaseScale(w,h,worldR)*zoom;
+  const maxCx=Math.max(0,worldR+34-(w/2)/scale);
+  const maxCz=Math.max(0,worldR+34-(h/2)/scale);
+  return {cx:clamp(v.cx||0,-maxCx,maxCx),cz:clamp(v.cz||0,-maxCz,maxCz),zoom,scale};
+}
+function mapWorldToScreen(v,w,h,worldR,wx,wz){
+  const view=mapClampView(v,w,h,worldR);
+  return [w/2+(wx-view.cx)*view.scale, h/2+(wz-view.cz)*view.scale];
+}
+function mapScreenToWorld(v,w,h,worldR,sx,sy){
+  const view=mapClampView(v,w,h,worldR);
+  return {x:view.cx+(sx-w/2)/view.scale, z:view.cz+(sy-h/2)/view.scale};
+}
+function mapZoomAt(v,w,h,worldR,sx,sy,factor){
+  const before=mapScreenToWorld(v,w,h,worldR,sx,sy);
+  const zoom=clamp((v.zoom||1)*factor,MAP_ZOOM_MIN,MAP_ZOOM_MAX);
+  const scale=mapBaseScale(w,h,worldR)*zoom;
+  return mapClampView({cx:before.x-(sx-w/2)/scale,cz:before.z-(sy-h/2)/scale,zoom},w,h,worldR);
+}
+function mapPanBy(v,w,h,worldR,dx,dy){
+  const view=mapClampView(v,w,h,worldR);
+  return mapClampView({cx:view.cx-dx/view.scale,cz:view.cz-dy/view.scale,zoom:view.zoom},w,h,worldR);
+}
+function isTapGesture(dx,dy,ms){ return Math.hypot(dx,dy)<8&&ms<500; }
+function mapScaleBar(scale){
+  const target=96/scale;
+  const nice=[10,20,50,100,200,500,1000];
+  let meters=nice[0];
+  for(const n of nice) if(Math.abs(n-target)<Math.abs(meters-target)) meters=n;
+  return {meters,px:meters*scale};
+}
 // __PURE_SHOOTER_END__
 const WEAPON_ORDER = Object.keys(WEAPONS);
 const AMMO_RECIPE = {name:'子彈 ×24', icon:'🧨', cost:{iron:1,stone:1}, gain:24,
@@ -3666,7 +3703,13 @@ function questObjective(){
   if(Math.min(S.hunger,S.thirst)<25) return '🍗 又餓又渴：按 Q 吃東西、喝水';
   if(S.toiletNeed<25) return '🚽 想上廁所：回家裡浴室';
   if(S.energy<25) return '😴 太累了：找床睡覺';
-  if(!placed.some(b=>b.type==='bed')) return '🎯 先蓋一張床，出事能在床上醒來';
+  if(!placed.some(b=>b.type==='bed')){
+    const miss=missingMaterials(BUILD_DEFS.bed.cost);
+    if(miss.length){ const m=miss[0],src=nearestMaterialSource(m);
+      return `🛏️ 蓋床缺${ITEM_DEFS[m].icon}${ITEM_DEFS[m].name}：${MATERIAL_SOURCES[m].short}`
+        +(src?`（最近約 ${Math.round(src.dist)}m，點材料可導航）`:''); }
+    return '🎯 先蓋一張床：按 B 建造，材料已夠';
+  }
   return '🌅 自由生活：M 大地圖探索新區域';
 }
 function refreshHUD(){
@@ -3699,22 +3742,117 @@ function refreshHUD(){
   if(typeof currentZone==='function') setText('zoneLabel',currentZone().name);
   refreshShooterHUD();
 }
-function costText(cost){ return Object.entries(cost).map(([k,v])=>`${INV_LABELS[k].split(' ')[0]}×${v}`).join(' '); }
+function costText(cost){ // clickable material chips: tap -> where to gather + navigate
+  return Object.entries(cost).map(([k,v])=>{
+    const have=S.inv[k]||0, lack=have<v;
+    return `<span class="matChip${lack?' lack':''}" data-mat="${k}" title="點看去哪採集">${INV_LABELS[k]}×${v}${lack?`（缺${v-have}）`:''}</span>`;
+  }).join(' ');
+}
+function costTextPlain(cost){ return Object.entries(cost).map(([k,v])=>`${INV_LABELS[k]}×${v}`).join(' '); }
+function missingMaterials(cost){ return Object.entries(cost).filter(([k,v])=>(S.inv[k]||0)<v).map(([k])=>k); }
+// ---- 材料去哪採：every item's source + nearest node for navigation ----
+const MATERIAL_SOURCES={
+  wood:{short:'砍樹',how:'靠近🌲樹按 E 砍樹，每下 +2 木材（霧松森林、竹林最多）',node:'tree',nodeName:'最近的樹'},
+  stone:{short:'敲岩石',how:'靠近🪨岩石按 E 挖礦，每下 +2 石頭（曙光丘陵、雪峰山最多）',node:'rock',nodeName:'最近的岩石'},
+  iron:{short:'撿廢鐵／挖礦',how:'靠近🔩廢鐵堆按 E 撿，每下 +2 鐵料（小鎮遺跡最多）；挖岩石也有機率掉鐵料',node:'scrap',nodeName:'最近的廢鐵堆'},
+  hide:{short:'打獵',how:'打獵🦌鹿／🐗野豬／🐰兔子取得皮革，做床和升級背包要用',node:'animal',nodeName:'最近的獵物'},
+  meat:{short:'打獵',how:'打獵🦌鹿／🐗野豬取得生肉，拿去營火煮更好吃',node:'animal',nodeName:'最近的獵物'},
+  berry:{short:'砍樹掉落',how:'砍樹時有機率掉野莓，食物補給箱也有',node:'tree',nodeName:'最近的樹'},
+  fish:{short:'湖邊釣魚',how:'到🎣明鏡湖／蘆葦湖／海灣岸邊按 E 釣魚',node:'shore',nodeName:'最近的湖岸'},
+  seed:{short:'補給箱／收成',how:'地圖上的📦食物補給箱、稀有寶箱會掉種子；菜園收成也會回收種子',node:'loot',nodeName:'最近的補給箱'},
+  part:{short:'零件箱',how:'地圖上的⚙️改裝零件箱和🎁稀有寶箱掉落（地圖上有光柱）',node:'loot',nodeName:'最近的補給箱'},
+  ammo:{short:'工作台製作',how:'到🔫工作台製作：一鐵一石做 24 發；🧨彈藥箱也會掉',node:'bench',nodeName:'最近的工作台'},
+  repairKit:{short:'維修介面製作',how:'按 U 開維修介面，用木材+鐵料+零件做維修包',node:'bench',nodeName:'最近的工作台'},
+  waterBottle:{short:'湖邊裝水',how:'到湖邊或家裡洗手台免費裝滿水瓶',node:'shore',nodeName:'最近的湖岸'},
+  bandage:{short:'工作台製作',how:'到🔫工作台用木材+野莓製作繃帶',node:'bench',nodeName:'最近的工作台'},
+  splint:{short:'工作台製作',how:'到🔫工作台用木材製作夾板',node:'bench',nodeName:'最近的工作台'},
+  medicine:{short:'工作台製作',how:'到🔫工作台用野莓製作藥膏藥丸',node:'bench',nodeName:'最近的工作台'},
+  tomato:{short:'菜園種植',how:'在家園菜園種番茄，澆水等成熟收成',node:'garden',nodeName:'家園菜園'},
+  cabbage:{short:'菜園種植',how:'在家園菜園種高麗菜，澆水等成熟收成',node:'garden',nodeName:'家園菜園'},
+  carrot:{short:'菜園種植',how:'在家園菜園種紅蘿蔔，澆水等成熟收成',node:'garden',nodeName:'家園菜園'},
+  corn:{short:'菜園種植',how:'在家園菜園種玉米，澆水等成熟收成',node:'garden',nodeName:'家園菜園'},
+  pumpkin:{short:'菜園種植',how:'在家園菜園種南瓜，澆水等成熟收成',node:'garden',nodeName:'家園菜園'},
+  grilledFish:{short:'營火烹飪',how:'帶生魚到🔥營火烹飪成烤魚',node:'campfire',nodeName:'營火'},
+  stew:{short:'營火烹飪',how:'帶生肉+野莓到🔥營火煮燉肉',node:'campfire',nodeName:'營火'},
+  vegSoup:{short:'營火烹飪',how:'帶番茄+高麗菜到🔥營火煮蔬菜湯',node:'campfire',nodeName:'營火'},
+  grilledCorn:{short:'營火烹飪',how:'帶玉米到🔥營火烤玉米',node:'campfire',nodeName:'營火'},
+  pumpkinStew:{short:'營火烹飪',how:'帶南瓜+生肉到🔥營火煮南瓜燉肉',node:'campfire',nodeName:'營火'},
+};
+function nearestMaterialSource(item){
+  const src=MATERIAL_SOURCES[item]; if(!src) return null;
+  const p=player.position; let best=null,bd=1e18;
+  const consider=(x,z,label)=>{ const d=Math.hypot(x-p.x,z-p.z);
+    if(d<bd){ bd=d; best={x,z,label,dist:d}; } };
+  if(src.node==='tree'||src.node==='rock'||src.node==='scrap'){
+    for(const h of harvestables) if(h.kind===src.node&&h.hp>0)
+      consider(h.group.position.x,h.group.position.z,src.nodeName);
+  } else if(src.node==='animal'){
+    for(const a of animals) if(a.hp>0)
+      consider(a.group.position.x,a.group.position.z,`${src.nodeName}（${a.name||'動物'}）`);
+  } else if(src.node==='shore'){
+    for(const L of [LAKE,POND,SEA]){
+      const dx=p.x-L.x,dz=p.z-L.z,d=Math.hypot(dx,dz)||1;
+      consider(L.x+dx/d*(L.r+2),L.z+dz/d*(L.r+2),src.nodeName);
+    }
+  } else if(src.node==='loot'){
+    for(const l of loots) if((l.contents[item]||0)>0||l.table==='rare'||l.table==='parts')
+      consider(l.group.position.x,l.group.position.z,`${l.icon} ${l.name}`);
+    if(!best) for(const l of loots) consider(l.group.position.x,l.group.position.z,`${l.icon} ${l.name}`);
+  } else if(src.node==='bench'){
+    for(const b of BENCHES) consider(b.x,b.z,b.name);
+  } else if(src.node==='garden') consider(GARDEN_POS.x,GARDEN_POS.z,src.nodeName);
+  else if(src.node==='campfire') consider(campfirePos.x,campfirePos.z,src.nodeName);
+  return best;
+}
+function showMaterialHint(item){
+  const d=ITEM_DEFS[item],src=MATERIAL_SOURCES[item]; if(!d||!src) return;
+  const near=nearestMaterialSource(item);
+  const zone=near?ZONES.reduce((a,z)=>Math.hypot(near.x-z.x,near.z-z.z)<Math.hypot(near.x-a.x,near.z-a.z)?z:a,ZONES[0]):null;
+  $('matHintBody').innerHTML=`<h3>${d.icon} ${d.name}・去哪採集</h3>
+    <p class="panelNote">${src.how}</p>
+    <p class="panelNote">目前有 <b>${S.inv[item]||0}</b> 個`
+    +(near?`・${near.label}在 <b>${zone?zone.name:''}</b>，距離約 <b>${Math.round(near.dist)} 公尺</b>`:'')
+    +`</p><div class="matHintBtns">`
+    +(near?`<button class="wideBtn primary" id="matNavBtn">🧭 導航去採集（${Math.round(near.dist)}m）</button>`:'')
+    +`<button class="wideBtn" id="matMapBtn">🗺️ 開大地圖看位置</button></div>`;
+  $('matHint').classList.remove('hidden');
+  const nav=$('matNavBtn');
+  if(nav) nav.onclick=()=>{ $('matHint').classList.add('hidden');
+    setDestination({id:'mat-'+item,icon:d.icon,name:`${near.label}・採${d.name}`,x:near.x,z:near.z}); };
+  $('matMapBtn').onclick=()=>{ $('matHint').classList.add('hidden');
+    if($('mapPanel').classList.contains('hidden')) toggleMap();
+    if(near){ MAPVIEW.cx=near.x; MAPVIEW.cz=near.z; MAPVIEW.zoom=Math.max(MAPVIEW.zoom,2.4); drawBigMap(); } };
+}
+document.addEventListener('click',e=>{
+  const chip=e.target.closest&&e.target.closest('[data-mat]');
+  if(chip){ e.stopPropagation(); e.preventDefault(); showMaterialHint(chip.dataset.mat); }
+},true);
 function canAfford(cost){ return Object.entries(cost).every(([k,v])=>S.inv[k]>=v); }
 function payCost(cost){ Object.entries(cost).forEach(([k,v])=>S.inv[k]-=v); }
 function buildBarRender(){
-  $('buildBar').innerHTML=Object.entries(BUILD_DEFS).map(([k,d],i)=>
-    `<button class="buildBtn ${S.buildSel===k?'sel':''}" data-build="${k}">${i+1} ${d.icon} ${d.name}<br><small>${costText(d.cost)}</small></button>`).join('')
-    +`<button class="buildBtn" id="rotateBtn">R 旋轉</button><button class="buildBtn" id="exitBuildBtn">完成</button>`;
+  const sel=BUILD_DEFS[S.buildSel];
+  $('buildBar').innerHTML=`<div class="buildHead"><span>🔨 建造：${sel.icon} ${sel.name}</span>`
+    +`<span class="buildCost">${costText(sel.cost)}</span>`
+    +`<button class="buildBtn" id="rotateBtn">↻ 旋轉</button>`
+    +`<button class="buildBtn buildDone" id="exitBuildBtn">✓ 完成</button>`
+    +`<button class="buildBtn buildX" id="exitBuildX" aria-label="關閉建造">✕</button></div>`
+    +`<div class="buildItems">`+Object.entries(BUILD_DEFS).map(([k,d],i)=>
+    `<button class="buildBtn ${S.buildSel===k?'sel':''}${canAfford(d.cost)?'':' cant'}" data-build="${k}">${i+1} ${d.icon} ${d.name}<br><small>${costText(d.cost)}</small></button>`).join('')
+    +`</div>`;
   document.querySelectorAll('[data-build]').forEach(b=>b.onclick=()=>{ S.buildSel=b.dataset.build; refreshGhost(); buildBarRender(); });
   $('rotateBtn').onclick=()=>{ S.buildRot+=Math.PI/4; };
   $('exitBuildBtn').onclick=()=>toggleBuild(false);
+  $('exitBuildX').onclick=()=>toggleBuild(false);
 }
 function toggleBuild(force){
   S.buildMode=force!==undefined?force:!S.buildMode;
   $('buildBar').classList.toggle('hidden',!S.buildMode);
   $('btnPlace').classList.toggle('hidden',!S.buildMode);
-  $('btnBuild').classList.toggle('hidden',S.buildMode);
+  // 建造鍵 stays visible as the toggle-off (✓完成) so build mode can never trap
+  const bb=$('btnBuild');
+  bb.innerHTML=S.buildMode?'<span class="ctlIcon">✓</span><span class="ctlLabel">完成</span>'
+    :'<span class="ctlIcon">🔨</span><span class="ctlLabel">建造</span>';
+  bb.classList.toggle('on',S.buildMode);
   if(S.buildMode) $('hud').classList.add('showMore');
   if(S.buildMode) buildBarRender();
   refreshGhost(); refreshShooterHUD();
@@ -3906,7 +4044,9 @@ function backpackDetailRender(vehicle){
     const total=source==='bag'?(S.inv[id]||0):(v?(S.vehicleStorage[v.kind][id]||0):0);
     if(total<=0){ bagSelected=null; el.innerHTML='這個物品已經不在這裡了。'; return; }
     title=`${d.icon} ${d.name} × ${total}`;
-    desc=d.desc+(d.food?'・可以吃':'');
+    desc=d.desc+(d.food?'・可以吃':'')
+      +(MATERIAL_SOURCES[id]?`・來源：${MATERIAL_SOURCES[id].how}`:'');
+    if(MATERIAL_SOURCES[id]) actions+=`<button class="bagAction" data-bag-act="matHint">🧭 去哪採集／導航</button>`;
     if(source==='bag'&&d.food) actions+=`<button class="bagAction" data-bag-act="eat">🍽️ 吃掉 1 個</button>`;
     if(source==='bag'&&v) actions+=`
       <button class="bagAction" data-bag-act="toVehicle1">🚙 搬 1 上車</button>
@@ -3937,7 +4077,8 @@ function backpackDetailRender(vehicle){
   el.innerHTML=`<b>${title}</b><small>${desc}</small><div class="bagActions">${actions}</div>`;
   el.querySelectorAll('[data-bag-act]').forEach(b=>b.onclick=()=>{
     const act=b.dataset.bagAct;
-    if(act==='eat') eatItem(id);
+    if(act==='matHint') showMaterialHint(id);
+    else if(act==='eat') eatItem(id);
     else if(act==='equipWeapon') equipWeapon(id);
     else if(act==='equipOutfit'){
       S.outfit=id; applyOutfit(player,id); save(true);
@@ -4403,13 +4544,69 @@ function cookRender(){
     netSend({type:'action',text:`${S.name} 煮了${r.name}`});
   });
 }
-document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).classList.add('hidden'); if(b.dataset.close==='fishPanel') S.fishing=false; });
+// ---- 1.9.1 panel close system: X on every panel, tap-outside, Esc/back.
+// No panel/menu can trap the player.
+const PANEL_IDS=[...document.querySelectorAll('.panel')].map(el=>el.id)
+  .concat(['layoutEditor','menuDrawer','tutorialPanel']);
+function closePanel(id){
+  const el=$(id); if(!el||el.classList.contains('hidden')) return false;
+  if(id==='fishPanel') S.fishing=false;
+  if(id==='layoutEditor'){ closeLayoutEditor(true); return true; }
+  if(id==='tutorialPanel'){ finishTutorial(true); return true; }
+  el.classList.add('hidden');
+  syncPanelChrome();
+  return true;
+}
+function openPanels(){ return PANEL_IDS.filter(id=>!$(id).classList.contains('hidden')); }
+function syncPanelChrome(){
+  const open=openPanels();
+  $('hud').classList.toggle('panelOpen',open.length>0);
+  $('hud').classList.toggle('mapOpen',open.includes('mapPanel'));
+}
+function closeTopPanel(){
+  const open=openPanels();
+  if(open.length) return closePanel(open[open.length-1]);
+  if(S.buildMode){ toggleBuild(false); return true; }
+  if($('hud').classList.contains('showMore')){
+    $('hud').classList.remove('showMore'); $('btnMore').classList.remove('on'); return true; }
+  return false;
+}
+for(const id of PANEL_IDS){
+  const el=$(id); if(!el||el.querySelector('.panelCloseX')) continue;
+  const x=document.createElement('button');
+  x.className='panelCloseX'; x.textContent='✕';
+  x.setAttribute('aria-label','關閉'); x.title='關閉（Esc）';
+  x.onclick=e=>{ e.stopPropagation(); closePanel(id); };
+  el.prepend(x);
+}
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>closePanel(b.dataset.close));
+new MutationObserver(syncPanelChrome).observe($('hud'),
+  {attributes:true,attributeFilter:['class'],subtree:true});
+// tap outside a panel (on the dimmed HUD backdrop / 3D view) closes it
+$('hud').addEventListener('pointerdown',e=>{
+  if(e.target===$('hud')&&openPanels().length) closeTopPanel();
+});
+renderer.domElement.addEventListener('pointerdown',()=>{
+  if(openPanels().length&&!S.buildMode) closeTopPanel();
+},true);
+// Android/browser back closes the top panel instead of leaving the game
+let backArmed=false;
+function armBackGuard(){
+  if(backArmed||!S.started) return; backArmed=true;
+  try{ history.pushState({dawnPanelGuard:1},''); }catch(err){}
+}
+addEventListener('popstate',()=>{
+  backArmed=false;
+  if(closeTopPanel()) armBackGuard();
+});
+document.addEventListener('pointerdown',armBackGuard,true);
 
 // ---------- input ----------
 const keys={}; let camYaw=.6, camPitch=.34, camDist=10.5;
 addEventListener('keydown',e=>{
   if(!S.started) return;
   const k=e.key.toLowerCase(); keys[k]=true;
+  if(k==='escape'){ if(closeTopPanel()){ e.preventDefault(); return; } }
   if(layoutEditing){ if(k==='escape') closeLayoutEditor(true);
     if(['arrowup','arrowdown',' '].includes(k)) e.preventDefault(); return; }
   if(k==='control'&&!e.repeat&&!S.vehicle){ toggleCrouch(); e.preventDefault(); }
@@ -4557,19 +4754,19 @@ document.querySelectorAll('.slotBtn').forEach(b=>
 $('btnBuild').onclick=()=>{ if(!layoutEditing) toggleBuild(); };
 $('btnEat').onclick=()=>{ if(!layoutEditing) eat(); };
 $('btnPlace').onclick=()=>{ if(!layoutEditing) placePiece(); };
-$('btnHelp').onclick=()=>$('helpPanel').classList.toggle('hidden');
+$('btnHelp').onclick=()=>$('helpPanel').classList.contains('hidden')?$('helpPanel').classList.remove('hidden'):closePanel('helpPanel');
 $('btnBackpack').onclick=()=>toggleBackpack();
 $('btnMap').onclick=()=>toggleMap();
 $('replayTutorialBtn').onclick=()=>{ $('helpPanel').classList.add('hidden'); startTutorial(); };
-$('btnCraft').onclick=()=>openCraft();
-$('btnWardrobe').onclick=()=>openWardrobe();
-$('btnGarage').onclick=()=>openGarage();
-$('btnGarden').onclick=()=>openGarden();
+$('btnCraft').onclick=()=>$('craftPanel').classList.contains('hidden')?openCraft():closePanel('craftPanel');
+$('btnWardrobe').onclick=()=>$('wardrobePanel').classList.contains('hidden')?openWardrobe():closePanel('wardrobePanel');
+$('btnGarage').onclick=()=>$('garagePanel').classList.contains('hidden')?openGarage():closePanel('garagePanel');
+$('btnGarden').onclick=()=>$('gardenPanel').classList.contains('hidden')?openGarden():closePanel('gardenPanel');
 $('btnWeapon').onclick=()=>cycleWeapon();
 $('btnCam').onclick=()=>toggleCamMode();
 $('btnNav').onclick=()=>toggleMap();
-$('btnRepairTop').onclick=()=>openRepair();
-$('btnBody').onclick=()=>openBody();
+$('btnRepairTop').onclick=()=>$('repairPanel').classList.contains('hidden')?openRepair():closePanel('repairPanel');
+$('btnBody').onclick=()=>$('bodyPanel').classList.contains('hidden')?openBody():closePanel('bodyPanel');
 $('btnRepair').onclick=()=>openRepair();
 $('btnEngine').onclick=()=>toggleEngine();
 $('btnSeatbelt').onclick=()=>{ S.seatbelt=!S.seatbelt;
@@ -4963,7 +5160,9 @@ function shoot(){
 function placePiece(){
   if(!S.buildMode||!ghost) return;
   const def=BUILD_DEFS[S.buildSel];
-  if(!canAfford(def.cost)){ toast(`材料不夠：需要 ${costText(def.cost)}（砍樹挖礦收集）`); beep(200,.15); return; }
+  if(!canAfford(def.cost)){ const miss=missingMaterials(def.cost);
+    toast(`材料不夠：需要 ${costTextPlain(def.cost)}`,3600); beep(200,.15);
+    if(miss.length) showMaterialHint(miss[0]); return; }
   payCost(def.cost);
   addPlaced(S.buildSel,ghost.position.x,ghost.position.z,S.buildRot);
   beep(440,.12,'triangle',.08);
@@ -5550,64 +5749,12 @@ function renderNavPois(){
   });
   el.querySelectorAll('[data-nav-cancel]').forEach(b=>b.onclick=()=>cancelNavigation());
 }
-function drawRouteOnMap(x,C,scale,big){
-  if(!NAV.dest||NAV.route.length<2) return;
-  const px=v=>C+v*scale, py=v=>C+v*scale;
-  x.lineJoin='round'; x.lineCap='round';
-  x.strokeStyle='rgba(255,255,255,.95)'; x.lineWidth=big?9:5;
-  x.beginPath();
-  NAV.route.forEach((pt,i)=>i?x.lineTo(px(pt.x),py(pt.z)):x.moveTo(px(pt.x),py(pt.z)));
-  x.stroke();
-  x.strokeStyle='#12b5e5'; x.lineWidth=big?5.5:3.2;
-  x.beginPath();
-  NAV.route.forEach((pt,i)=>i?x.lineTo(px(pt.x),py(pt.z)):x.moveTo(px(pt.x),py(pt.z)));
-  x.stroke();
-  // destination pin
-  const dx=px(NAV.dest.x),dy=py(NAV.dest.z);
-  x.fillStyle='#ff3b6b'; x.strokeStyle='#fff'; x.lineWidth=2;
-  x.beginPath(); x.arc(dx,dy,big?11:7,0,6.29); x.fill(); x.stroke();
-  x.fillStyle='#fff'; x.font=`bold ${big?15:10}px sans-serif`; x.textAlign='center';
-  x.fillText('★',dx,dy+(big?5:3.5));
-  if(big){ x.font='bold 16px "Noto Sans TC",sans-serif';
-    x.shadowColor='rgba(0,0,0,.9)'; x.shadowBlur=5; x.fillStyle='#fff';
-    x.fillText(NAV.dest.name,dx,dy-18); x.shadowBlur=0; }
-}
-// Big clear in-car nav screen (also mirrored to the 3D cockpit texture).
+// Big clear in-car nav screen: same topographic map as the big map.
 function drawNavScreen(canvas){
   if(!canvas) return;
   const x=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
-  x.fillStyle='#14301e'; x.fillRect(0,0,W,H);
-  const C=W/2, cy=H/2+14, scale=(Math.min(W,H)/2-18)/WORLD_R;
-  const px=v=>C+v*scale, py=v=>cy+v*scale;
-  for(const z of ZONES){ x.fillStyle=z.color; x.beginPath();
-    x.arc(px(z.x),py(z.z),z.r*scale,0,6.29); x.fill(); }
-  x.strokeStyle='rgba(70,76,86,.95)'; x.lineWidth=4; x.lineCap='round';
-  for(const line of ROAD_LINES){ x.beginPath();
-    line.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz))); x.stroke(); }
-  x.strokeStyle='rgba(45,49,58,.98)'; x.lineWidth=6; x.beginPath();
-  HIGHWAY.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz)));
-  x.closePath(); x.stroke();
-  x.strokeStyle='rgba(120,90,40,.95)'; x.beginPath();
-  HIGHWAY2.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz)));
-  x.closePath(); x.stroke();
-  for(const L of [LAKE,POND,SEA]){ x.fillStyle='#2f7fb8'; x.beginPath();
-    x.arc(px(L.x),py(L.z),L.r*scale,0,6.29); x.fill(); }
-  if(NAV.dest&&NAV.route.length>1){
-    x.strokeStyle='#fff'; x.lineWidth=9; x.lineJoin='round'; x.beginPath();
-    NAV.route.forEach((pt,i)=>i?x.lineTo(px(pt.x),py(pt.z)):x.moveTo(px(pt.x),py(pt.z))); x.stroke();
-    x.strokeStyle='#12b5e5'; x.lineWidth=5.5; x.beginPath();
-    NAV.route.forEach((pt,i)=>i?x.lineTo(px(pt.x),py(pt.z)):x.moveTo(px(pt.x),py(pt.z))); x.stroke();
-    x.fillStyle='#ff3b6b'; x.beginPath(); x.arc(px(NAV.dest.x),py(NAV.dest.z),11,0,6.29); x.fill();
-    x.fillStyle='#fff'; x.font='bold 15px sans-serif'; x.textAlign='center';
-    x.fillText('★',px(NAV.dest.x),py(NAV.dest.z)+5);
-  }
-  // player arrow
-  x.save(); x.translate(px(player.position.x),py(player.position.z));
-  const rot=S.vehicle?S.vehicle.group.rotation.y:player.rotation.y;
-  x.rotate(Math.atan2(Math.sin(rot),Math.cos(rot))+Math.PI);
-  x.fillStyle='#ffd98a'; x.strokeStyle='#7a4d00'; x.lineWidth=2;
-  x.beginPath(); x.moveTo(0,-15); x.lineTo(10,11); x.lineTo(-10,11); x.closePath();
-  x.fill(); x.stroke(); x.restore();
+  const scale=(Math.min(W,H)/2-14)/WORLD_R;
+  drawMapScene(x,W,H,0,10,scale,1.15,true);
   x.fillStyle='rgba(4,20,36,.92)'; x.fillRect(0,0,W,58);
   x.fillStyle='#fff'; x.textAlign='left';
   x.font='bold 27px "Noto Sans TC",sans-serif';
@@ -6084,107 +6231,412 @@ function currentZone(){
   return best;
 }
 let lastZoneId='';
-function drawMapCanvas(c,big){
-  const x=c.getContext('2d'),W=c.width,C=W/2,scale=(C-6)/WORLD_R;
-  const px=v=>C+v*scale, py=v=>C+v*scale;
-  x.clearRect(0,0,W,W);
-  x.fillStyle='#3d7a44'; x.beginPath(); x.arc(C,C,C-3,0,6.29); x.fill();
-  x.save(); x.beginPath(); x.arc(C,C,C-3,0,6.29); x.clip();
-  for(const z of ZONES){ x.fillStyle=z.color; x.beginPath();
-    x.arc(px(z.x),py(z.z),z.r*scale,0,6.29); x.fill(); }
-  // roads
-  x.strokeStyle='rgba(60,62,70,.95)'; x.lineWidth=big?5:2.4; x.lineCap='round';
-  x.beginPath();
-  const ring=[]; for(let i=0;i<72;i++){ const a=i/72*Math.PI*2; ring.push([Math.cos(a)*62,Math.sin(a)*52]); }
-  ring.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz)));
-  x.closePath(); x.stroke();
-  for(const line of ROAD_LINES){ x.beginPath();
-    line.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz))); x.stroke(); }
-  x.strokeStyle='rgba(40,42,50,.98)'; x.lineWidth=big?7:3.2; x.beginPath();
-  HIGHWAY.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz)));
-  x.closePath(); x.stroke();
-  x.strokeStyle='rgba(120,90,40,.95)'; x.beginPath();
-  HIGHWAY2.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz)));
-  x.closePath(); x.stroke();
-  // lakes
-  for(const L of [LAKE,POND,SEA]){ x.fillStyle='#3d8fc4'; x.beginPath();
-    x.arc(px(L.x),py(L.z),L.r*scale,0,6.29); x.fill(); }
-  // landmarks
-  const dot=(lx,lz,color,r)=>{ x.fillStyle=color; x.beginPath(); x.arc(px(lx),py(lz),r,0,6.29); x.fill(); };
-  dot(campfirePos.x,campfirePos.z,'#ffb03a',big?6:3.4);
-  BENCHES.forEach(b=>dot(b.x,b.z,'#ffd166',big?5:2.8));
-  GAS_STATIONS.forEach(gs=>dot(gs.x,gs.z,'#ff8c42',big?6:3.2));
-  dot(152,132,'#ffffff',big?5:2.8);       // bell tower
-  dot(172,-108,'#ffffff',big?5:2.8);      // windmill
-  dot(-146,108,'#ff5f6d',big?5:2.8);      // lighthouse
-  dot(PARKING_POS.x,PARKING_POS.z,'#ffd166',big?7:3.6); // 車庫停車區
-  dot(GARDEN_POS.x,GARDEN_POS.z,'#7dff8a',big?7:3.6);   // 菜園
-  dot(DOCK_POS.x+10,DOCK_POS.z,'#5ff2c0',big?7:3.6);    // 碼頭
-  dot(HANGAR_POS.x,HANGAR_POS.z,'#ffffff',big?7:3.6);   // 機棚
-  if(big) for(const loot of loots) dot(loot.group.position.x,loot.group.position.z,
-    loot.table==='rare'?'#ff8fab':'rgba(255,233,168,.75)',3.2); // 補給箱（低調標記）
-  vehicles.forEach(v=>{ x.fillStyle='#ff5f6d';
-    const r=big?6:3; x.fillRect(px(v.group.position.x)-r/2,py(v.group.position.z)-r/2,r,r); });
-  if(big){
-    x.font='bold 19px "Noto Sans TC",sans-serif'; x.textAlign='center';
-    x.shadowColor='rgba(0,0,0,.85)'; x.shadowBlur=5; x.fillStyle='#fff8e6';
-    for(const z of ZONES) x.fillText(z.name,px(z.x),py(z.z)-z.r*scale*.55);
-    x.shadowBlur=0;
+// ---------- 1.9.1 game map: topographic/satellite render + pan/zoom ----------
+// Terrain is pre-rendered once from the real heightfield (hillshade +
+// blended zone colours + water depth + forest/flower speckle), then the
+// big map / minimap / car nav screen all draw from that same image.
+const MAP_EXTENT=WORLD_R+52;
+let mapTerrainCanvas=null;
+function buildMapTerrain(){
+  if(mapTerrainCanvas) return mapTerrainCanvas;
+  const N=560, c=document.createElement('canvas'); c.width=c.height=N;
+  const x=c.getContext('2d'), img=x.createImageData(N,N), d=img.data;
+  const H=new Float32Array((N+1)*(N+1));
+  for(let j=0;j<=N;j++) for(let i=0;i<=N;i++)
+    H[j*(N+1)+i]=groundH(-MAP_EXTENT+2*MAP_EXTENT*i/N,-MAP_EXTENT+2*MAP_EXTENT*j/N);
+  const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+  const GRASS=[96,128,72],GRASS2=[122,150,88],DEEP=[58,92,52],DRY=[158,150,96],
+    FOREST=[46,84,54],FLOWER=[126,156,92],PINK=[205,150,168],TOWN=[164,150,120],
+    MEADOW=[140,156,92],SAND=[203,178,132],DESERT=[214,182,116],BAMBOO=[72,128,84],
+    MAPLE=[172,106,64],STONE=[160,150,124],PRAIRIE=[152,166,100],SNOW=[236,242,248],
+    ROCK=[122,124,128],SHALLOW=[86,160,190],WATER=[38,104,158],DEEPW=[22,68,116],
+    OCEAN=[18,58,92];
+  const hash=(i,j)=>{ const s=Math.sin(i*127.1+j*311.7)*43758.5453; return s-Math.floor(s); };
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+    const wx=-MAP_EXTENT+2*MAP_EXTENT*(i+.5)/N, wz=-MAP_EXTENT+2*MAP_EXTENT*(j+.5)/N;
+    const h=H[j*(N+1)+i];
+    const hx=H[j*(N+1)+i+1]-h, hz=H[(j+1)*(N+1)+i]-h;
+    const slope=Math.hypot(hx,hz);
+    const dLake=Math.hypot(wx-LAKE.x,wz-LAKE.z), dPond=Math.hypot(wx-POND.x,wz-POND.z),
+          dSea=Math.hypot(wx-SEA.x,wz-SEA.z);
+    const oasis=Math.hypot(wx-338,wz+298), onsen=Math.hypot(wx-72,wz+428);
+    let col;
+    const waterD=Math.min(dLake-LAKE.r,dPond-POND.r,dSea-SEA.r,oasis-17,onsen-13);
+    if(waterD<0&&h<1.2){
+      const depth=clamp(-waterD/26,0,1);
+      col=mix(SHALLOW,DEEPW,depth);
+      if(onsen<15) col=mix([120,220,205],SHALLOW,depth); // 溫泉乳藍
+    } else {
+      col=mix(GRASS,GRASS2,(Math.sin(wx*1.7+wz*2.3)+1)/2);
+      col=mix(col,DEEP,clamp(h/10,0,.45));
+      const patch=Math.sin(wx*.23+Math.sin(wz*.19)*2.1)*Math.cos(wz*.21+Math.sin(wx*.17)*1.7);
+      col=mix(col,patch>0?GRASS2:DEEP,Math.abs(patch)*.22);
+      col=mix(col,DRY,clamp(Math.sin(wx*.11+4)*Math.cos(wz*.09)-.35,0,.55));
+      col=mix(col,FOREST,gauss(wx,wz,-150,-46,74)*.8);
+      col=mix(col,FLOWER,gauss(wx,wz,158,-96,68)*.7);
+      col=mix(col,TOWN,gauss(wx,wz,152,142,54)*.82);
+      col=mix(col,MEADOW,gauss(wx,wz,-38,168,60)*.65);
+      col=mix(col,DESERT,gauss(wx,wz,338,-298,86)*.9);
+      col=mix(col,BAMBOO,gauss(wx,wz,-398,150,82)*.72);
+      col=mix(col,MAPLE,gauss(wx,wz,306,372,84)*.62);
+      col=mix(col,STONE,gauss(wx,wz,-286,392,86)*.72);
+      col=mix(col,PRAIRIE,gauss(wx,wz,36,448,82)*.66);
+      col=mix(col,SAND,gauss(wx,wz,428,176,84)*.5);
+      if(waterD<9) col=mix(col,SAND,clamp(1-waterD/9,0,1)*.85); // shore
+      // speckle: forest canopy dots / flower dots / town rooftops / dunes
+      const hs=hash(i,j);
+      const foresty=Math.max(gauss(wx,wz,-150,-46,72),gauss(wx,wz,-398,150,80),
+        gauss(wx,wz,306,372,82),gauss(wx,wz,0,0,80)*.55);
+      if(hs<foresty*.5) col=mix(col,[34,66,40],.55);
+      else if(gauss(wx,wz,158,-96,60)>.3&&hs>.86) col=mix(col,PINK,.6);
+      else if(gauss(wx,wz,152,142,46)>.4&&hs>.82) col=mix(col,[150,96,70],.5);
+      if(gauss(wx,wz,338,-298,84)>.4)
+        col=mix(col,[232,204,140],(Math.sin(wx*.55+wz*.2)+1)/2*.35);
+      col=mix(col,ROCK,clamp((slope-1.15)/2.2,0,.85));
+      col=mix(col,SNOW,clamp(gauss(wx,wz,-336,-268,92)*1.15+(h-17)/13,0,.96));
+    }
+    // island edge -> surrounding ocean
+    const edge=clamp((Math.hypot(wx,wz)-(WORLD_R+18))/30,0,1);
+    if(edge>0) col=mix(col,OCEAN,edge);
+    // hillshade (NW sun)
+    const shade=clamp(1+(hx*-1.15+hz*.75)*.16,.62,1.28);
+    const o=(j*N+i)*4;
+    d[o]=clamp(col[0]*shade,0,255); d[o+1]=clamp(col[1]*shade,0,255);
+    d[o+2]=clamp(col[2]*shade,0,255); d[o+3]=255;
   }
-  if(S.partnerAI&&partner.visible) dot(partner.position.x,partner.position.z,'#ff9ec7',big?7:3.6);
-  remotes.forEach(av=>dot(av.position.x,av.position.z,'#5ff2c0',big?7:3.6));
+  x.putImageData(img,0,0);
+  mapTerrainCanvas=c;
+  return c;
+}
+const MAPVIEW={cx:0,cz:0,zoom:1};
+const MAP_SPOKES=[[[206,-4],[308,-2],[402,-2]],[[-206,6],[-308,4],[-402,4]],
+  [[-4,-192],[-2,-296],[0,-388]],[[8,192],[10,296],[12,388]],
+  [[150,-140],[286,-272]],[[150,140],[288,274]],[[-150,-140],[-288,-274]],
+  [[-150,140],[-288,274]],[[62,0],[130,-6],[206,-4]],[[-62,0],[-132,10],[-206,6]],
+  [[0,-52],[-8,-126],[-4,-192]],[[6,52],[14,128],[8,192]]];
+function mapSmoothPath(x,pts,px,py,close=false){
+  if(pts.length<2) return;
+  x.beginPath();
+  const P=pts.map(([a,b])=>[px(a),py(b)]);
+  if(close){
+    let mx=(P[P.length-1][0]+P[0][0])/2, my=(P[P.length-1][1]+P[0][1])/2;
+    x.moveTo(mx,my);
+    for(let i=0;i<P.length;i++){
+      const n=P[(i+1)%P.length];
+      x.quadraticCurveTo(P[i][0],P[i][1],(P[i][0]+n[0])/2,(P[i][1]+n[1])/2);
+    }
+    x.closePath();
+  } else {
+    x.moveTo(P[0][0],P[0][1]);
+    for(let i=1;i<P.length-1;i++)
+      x.quadraticCurveTo(P[i][0],P[i][1],(P[i][0]+P[i+1][0])/2,(P[i][1]+P[i+1][1])/2);
+    x.lineTo(P[P.length-1][0],P[P.length-1][1]);
+  }
+}
+// Shared scene for big map / minimap / car nav screen.
+// (cx,cz) = world centre, scale = device px per metre, u = UI unit (dpr-ish)
+function drawMapScene(x,W,H,cx,cz,scale,u,big){
+  const px=v=>W/2+(v-cx)*scale, py=v=>H/2+(v-cz)*scale;
+  const grad=x.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,'#1d4a5e'); grad.addColorStop(1,'#12303e');
+  x.fillStyle=grad; x.fillRect(0,0,W,H);
+  x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high';
+  const terr=buildMapTerrain();
+  x.drawImage(terr,px(-MAP_EXTENT),py(-MAP_EXTENT),
+    2*MAP_EXTENT*scale,2*MAP_EXTENT*scale);
+  if(big&&scale>.55){ // graticule every 100 m
+    x.strokeStyle='rgba(255,255,255,.10)'; x.lineWidth=1;
+    for(let m=-500;m<=500;m+=100){
+      x.beginPath(); x.moveTo(px(m),0); x.lineTo(px(m),H); x.stroke();
+      x.beginPath(); x.moveTo(0,py(m)); x.lineTo(W,py(m)); x.stroke();
+    }
+  }
+  // roads: dark casing + pale fill, smooth curves
+  const roadSet=[
+    {lines:ROAD_LINES,w:5.6,fill:'#d9c9a3'},
+    {lines:MAP_SPOKES,w:6.4,fill:'#e2d2ac'},
+    {lines:[HIGHWAY],w:8.6,fill:'#f0d9a0',close:true},
+    {lines:[HIGHWAY2],w:9.2,fill:'#e8cf96',close:true},
+  ];
+  const ring=[]; for(let i=0;i<72;i++){ const a=i/72*Math.PI*2;
+    ring.push([Math.cos(a)*62,Math.sin(a)*52]); }
+  roadSet.unshift({lines:[ring],w:5.4,fill:'#d9c9a3',close:true});
+  x.lineCap='round'; x.lineJoin='round';
+  for(const pass of [0,1]) for(const set of roadSet){
+    const wpx=Math.max(big?2.2:1.4,set.w*scale);
+    x.strokeStyle=pass?'rgba(74,66,56,.9)':set.fill;
+    x.lineWidth=pass?wpx:wpx+Math.max(1.6,2.2*u);
+    for(const line of set.lines){ mapSmoothPath(x,line,px,py,!!set.close); x.stroke(); }
+  }
+  if(big&&scale>1.1){ // centre dashes when zoomed in
+    x.strokeStyle='rgba(255,255,255,.75)'; x.lineWidth=Math.max(1,1.4*u);
+    x.setLineDash([7*u,7*u]);
+    for(const set of roadSet) for(const line of set.lines){
+      mapSmoothPath(x,line,px,py,!!set.close); x.stroke(); }
+    x.setLineDash([]);
+  }
+  // runway
+  x.save(); x.translate(px(RUNWAY.x),py(RUNWAY.z));
+  x.fillStyle='#5a6068'; x.strokeStyle='rgba(255,255,255,.8)'; x.lineWidth=1.4*u;
+  const rw=RUNWAY.len*scale, rh=Math.max(4*u,RUNWAY.wid*scale);
+  x.fillRect(-rw/2,-rh/2,rw,rh); x.strokeRect(-rw/2,-rh/2,rw,rh);
+  x.strokeStyle='#fff'; x.setLineDash([8*u,8*u]); x.beginPath();
+  x.moveTo(-rw/2,0); x.lineTo(rw/2,0); x.stroke(); x.restore(); x.setLineDash([]);
+  // POI markers
+  const poiDot=(lx,lz,icon,label)=>{
+    const X=px(lx),Y=py(lz);
+    if(X<-30||Y<-30||X>W+30||Y>H+30) return;
+    x.fillStyle='rgba(24,20,14,.82)'; x.strokeStyle='rgba(255,220,160,.9)';
+    x.lineWidth=1.4*u; x.beginPath(); x.arc(X,Y,(big?11:7)*u,0,6.29); x.fill(); x.stroke();
+    x.font=`${(big?12:8)*u}px sans-serif`; x.textAlign='center'; x.textBaseline='middle';
+    x.fillText(icon,X,Y+.5*u);
+    if(big&&label&&scale>1.35){
+      x.font=`bold ${11.5*u}px "Noto Sans TC",sans-serif`;
+      x.shadowColor='rgba(0,0,0,.9)'; x.shadowBlur=4*u; x.fillStyle='#fff8e6';
+      x.fillText(label,X,Y-17*u); x.shadowBlur=0;
+    }
+    x.textBaseline='alphabetic';
+  };
+  poiDot(campfirePos.x,campfirePos.z,'🏠','家／營火');
+  poiDot(PARKING_POS.x,PARKING_POS.z,'🚙','車庫');
+  poiDot(GARDEN_POS.x,GARDEN_POS.z,'🌱','菜園');
+  poiDot(DOCK_POS.x+10,DOCK_POS.z,'⛵','碼頭');
+  poiDot(HANGAR_POS.x,HANGAR_POS.z,'🛩️','機場');
+  if(big){
+    BENCHES.forEach(b=>poiDot(b.x,b.z,'🔫','工作台'));
+    GAS_STATIONS.forEach(gs=>poiDot(gs.x,gs.z,'⛽','加油站'));
+    if(scale>1.6) for(const loot of loots){
+      x.fillStyle=loot.table==='rare'?'#ff8fab':'rgba(255,233,168,.9)';
+      x.beginPath(); x.arc(px(loot.group.position.x),py(loot.group.position.z),3*u,0,6.29); x.fill();
+    }
+    vehicles.forEach(v=>poiDot(v.group.position.x,v.group.position.z,'🚗',''));
+  }
+  // zone labels with icon pills
+  if(big){
+    const fs=clamp(11+scale*3.2,12,19)*u;
+    x.font=`bold ${fs}px "Noto Sans TC",sans-serif`; x.textAlign='center';
+    for(const z of ZONES){
+      const X=px(z.x),Y=py(z.z)-z.r*scale*.42;
+      if(X<-90||Y<-30||X>W+90||Y>H+30) continue;
+      const tw=x.measureText(z.name).width;
+      x.fillStyle='rgba(20,26,18,.55)';
+      x.beginPath(); x.roundRect(X-tw/2-8*u,Y-fs*.78,tw+16*u,fs*1.5,fs*.75); x.fill();
+      x.shadowColor='rgba(0,0,0,.85)'; x.shadowBlur=4*u; x.fillStyle='#fff8e6';
+      x.fillText(z.name,X,Y+fs*.36); x.shadowBlur=0;
+    }
+  }
+  // navigation route
+  if(NAV.dest&&NAV.route.length>1){
+    const pts=NAV.route.map(p=>[p.x,p.z]);
+    x.lineJoin='round'; x.lineCap='round';
+    x.strokeStyle='rgba(255,255,255,.95)'; x.lineWidth=(big?8:4.5)*u;
+    mapSmoothPath(x,pts,px,py); x.stroke();
+    x.strokeStyle='#12b5e5'; x.lineWidth=(big?5:3)*u;
+    mapSmoothPath(x,pts,px,py); x.stroke();
+    x.strokeStyle='rgba(255,255,255,.85)'; x.lineWidth=(big?2:1.4)*u;
+    x.setLineDash([2*u,10*u]); x.lineDashOffset=-(Date.now()/40)%12;
+    mapSmoothPath(x,pts,px,py); x.stroke(); x.setLineDash([]);
+    // destination pin
+    const dx=px(NAV.dest.x),dy=py(NAV.dest.z),pr=(big?13:8)*u;
+    x.fillStyle='#ff3b6b'; x.strokeStyle='#fff'; x.lineWidth=2*u;
+    x.beginPath(); x.moveTo(dx,dy+pr*1.15);
+    x.quadraticCurveTo(dx-pr,dy-pr*.2,dx-pr*.72,dy-pr*.85);
+    x.arc(dx,dy-pr*.85,pr*.72,Math.PI,0);
+    x.quadraticCurveTo(dx+pr,dy-pr*.2,dx,dy+pr*1.15);
+    x.fill(); x.stroke();
+    x.fillStyle='#fff'; x.font=`bold ${pr}px sans-serif`; x.textAlign='center';
+    x.fillText('★',dx,dy-pr*.85+pr*.36);
+    if(big){ x.font=`bold ${14*u}px "Noto Sans TC",sans-serif`;
+      x.shadowColor='rgba(0,0,0,.9)'; x.shadowBlur=5*u; x.fillStyle='#fff';
+      x.fillText(NAV.dest.name,dx,dy-pr*2.1); x.shadowBlur=0; }
+  }
+  // partner
+  const partnerMark=(pos,name)=>{
+    const X=px(pos.x),Y=py(pos.z);
+    x.fillStyle='#ff5f9e'; x.strokeStyle='#fff'; x.lineWidth=2*u;
+    x.beginPath(); x.arc(X,Y,(big?11:7)*u,0,6.29); x.fill(); x.stroke();
+    x.font=`${(big?12:8)*u}px sans-serif`; x.textAlign='center';
+    x.fillText('💗',X,Y+(big?4:3)*u);
+    if(big&&name){ x.font=`bold ${12*u}px "Noto Sans TC",sans-serif`;
+      x.shadowColor='rgba(0,0,0,.9)'; x.shadowBlur=4*u; x.fillStyle='#ffd7e8';
+      x.fillText(name,X,Y-(big?17:11)*u); x.shadowBlur=0; }
+  };
+  if(S.partnerAI&&partner.visible) partnerMark(partner.position,'夥伴');
+  remotes.forEach(av=>partnerMark(av.position,av.userData.remoteName||'夥伴'));
   if(S.dropBag&&S.dropBag.expiresAt>Date.now()){
-    x.font=`bold ${big?24:15}px sans-serif`; x.textAlign='center';
+    x.font=`bold ${(big?22:14)*u}px sans-serif`; x.textAlign='center';
     x.fillText('🎒',px(S.dropBag.x),py(S.dropBag.z));
   }
   if(typeof remoteDropBag!=='undefined'&&remoteDropBag){
-    x.font=`bold ${big?24:15}px sans-serif`; x.textAlign='center';
+    x.font=`bold ${(big?22:14)*u}px sans-serif`; x.textAlign='center';
     x.fillText('🎒',px(remoteDropBag.bag.x),py(remoteDropBag.bag.z));
   }
-  drawRouteOnMap(x,C,scale,big);
-  // player arrow
-  x.save(); x.translate(px(player.position.x),py(player.position.z));
-  x.rotate(Math.atan2(Math.sin(player.rotation.y),Math.cos(player.rotation.y))+Math.PI);
-  const r=big?13:6;
-  x.fillStyle='#ffd98a'; x.strokeStyle='#7a4d00'; x.lineWidth=1.6;
-  x.beginPath(); x.moveTo(0,-r); x.lineTo(r*.72,r*.85); x.lineTo(-r*.72,r*.85);
-  x.closePath(); x.fill(); x.stroke(); x.restore();
+  // player: heading cone + arrow + pulse
+  const X=px(player.position.x),Y=py(player.position.z);
+  const rot=S.vehicle?S.vehicle.group.rotation.y:player.rotation.y;
+  const ang=Math.atan2(Math.sin(rot),Math.cos(rot))+Math.PI;
+  x.save(); x.translate(X,Y); x.rotate(ang);
+  const cone=x.createRadialGradient(0,0,0,0,0,44*u);
+  cone.addColorStop(0,'rgba(255,217,138,.4)'); cone.addColorStop(1,'rgba(255,217,138,0)');
+  x.fillStyle=cone; x.beginPath(); x.moveTo(0,0);
+  x.arc(0,0,44*u,-Math.PI/2-.5,-Math.PI/2+.5); x.closePath(); x.fill();
+  const r=(big?14:8)*u;
+  x.fillStyle='#ffd98a'; x.strokeStyle='#7a4d00'; x.lineWidth=2*u;
+  x.beginPath(); x.moveTo(0,-r); x.lineTo(r*.72,r*.85); x.lineTo(0,r*.45);
+  x.lineTo(-r*.72,r*.85); x.closePath(); x.fill(); x.stroke();
   x.restore();
-  x.strokeStyle='rgba(255,217,138,.65)'; x.lineWidth=2;
-  x.beginPath(); x.arc(C,C,C-3,0,6.29); x.stroke();
-  if(big){ x.fillStyle='#fff8e6'; x.font='bold 20px sans-serif'; x.textAlign='center';
-    x.fillText('🧭 北',C,26);
-    x.font='bold 15px "Noto Sans TC",sans-serif';
-    x.fillText('🚙 車庫',px(PARKING_POS.x),py(PARKING_POS.z)-14);
-    x.fillText('🌱 菜園',px(GARDEN_POS.x),py(GARDEN_POS.z)-14);
-    x.fillText('⛵ 碼頭',px(DOCK_POS.x+10),py(DOCK_POS.z)-14);
-    x.fillText('🛩️ 機場',px(HANGAR_POS.x),py(HANGAR_POS.z)-14); }
+  x.strokeStyle='rgba(255,255,255,.85)'; x.lineWidth=2*u;
+  x.beginPath(); x.arc(X,Y,(big?19:11)*u+Math.sin(Date.now()/300)*2*u,0,6.29); x.stroke();
+  return {px,py};
+}
+function drawMapChrome(x,W,H,scale,u){
+  // north indicator
+  const nx=34*u,ny=36*u;
+  x.fillStyle='rgba(18,24,20,.72)'; x.strokeStyle='rgba(255,220,160,.8)';
+  x.lineWidth=1.6*u; x.beginPath(); x.arc(nx,ny,22*u,0,6.29); x.fill(); x.stroke();
+  x.fillStyle='#ff5f6d'; x.beginPath();
+  x.moveTo(nx,ny-16*u); x.lineTo(nx+6*u,ny+2*u); x.lineTo(nx-6*u,ny+2*u);
+  x.closePath(); x.fill();
+  x.fillStyle='#fff8e6'; x.font=`bold ${13*u}px "Noto Sans TC",sans-serif`;
+  x.textAlign='center'; x.fillText('北',nx,ny+17*u);
+  // scale bar
+  const bar=mapScaleBar(scale), bx=18*u, by=H-20*u;
+  x.fillStyle='rgba(18,24,20,.66)';
+  x.beginPath(); x.roundRect(bx-8*u,by-20*u,bar.px+16*u,30*u,8*u); x.fill();
+  x.fillStyle='#fff'; x.fillRect(bx,by-4*u,bar.px/2,5*u);
+  x.fillStyle='#2b2b2b'; x.fillRect(bx+bar.px/2,by-4*u,bar.px/2,5*u);
+  x.strokeStyle='rgba(255,255,255,.9)'; x.lineWidth=1*u;
+  x.strokeRect(bx,by-4*u,bar.px,5*u);
+  x.fillStyle='#fff8e6'; x.font=`bold ${11.5*u}px sans-serif`; x.textAlign='left';
+  x.fillText(bar.meters>=1000?(bar.meters/1000)+' km':bar.meters+' m',bx,by-9*u);
+}
+function drawBigMap(){
+  const c=$('bigMap'), wrap=$('bigMapWrap'); if(!c||!wrap) return;
+  const rect=wrap.getBoundingClientRect();
+  if(rect.width<40||rect.height<40) return;
+  const dpr=clamp(devicePixelRatio||1,1,2);
+  const W=Math.round(rect.width*dpr), H=Math.round(rect.height*dpr);
+  if(c.width!==W||c.height!==H){ c.width=W; c.height=H; }
+  const view=mapClampView(MAPVIEW,W,H,WORLD_R);
+  MAPVIEW.cx=view.cx; MAPVIEW.cz=view.cz; MAPVIEW.zoom=view.zoom;
+  const x=c.getContext('2d');
+  drawMapScene(x,W,H,view.cx,view.cz,view.scale,dpr,true);
+  drawMapChrome(x,W,H,view.scale,dpr);
 }
 function drawMinimap(){
-  drawMapCanvas($('minimap'),false);
+  const c=$('minimap'), x=c.getContext('2d'), W=c.width;
+  x.save(); x.beginPath(); x.arc(W/2,W/2,W/2-2,0,6.29); x.clip();
+  drawMapScene(x,W,W,player.position.x,player.position.z,W/300,W/132,false);
+  x.restore();
+  x.strokeStyle='rgba(255,220,160,.85)'; x.lineWidth=3;
+  x.beginPath(); x.arc(W/2,W/2,W/2-2,0,6.29); x.stroke();
+  x.fillStyle='#fff8e6'; x.font='bold 17px sans-serif'; x.textAlign='center';
+  x.shadowColor='rgba(0,0,0,.9)'; x.shadowBlur=4;
+  x.fillText('N',W/2,21); x.shadowBlur=0;
   const z=currentZone();
   if(S.started&&z.id!==lastZoneId){
     if(lastZoneId) toast(`📍 進入 ${z.name}`,2400);
     lastZoneId=z.id;
   }
-  if(!$('mapPanel').classList.contains('hidden')) drawMapCanvas($('bigMap'),true);
+  if(!$('mapPanel').classList.contains('hidden')) drawBigMap();
 }
 function toggleMap(){
   const panel=$('mapPanel');
-  panel.classList.toggle('hidden');
-  if(!panel.classList.contains('hidden')){ renderNavPois(); drawMapCanvas($('bigMap'),true); }
+  if(panel.classList.contains('hidden')){
+    panel.classList.remove('hidden');
+    renderNavPois();
+    requestAnimationFrame(drawBigMap);
+  } else closePanel('mapPanel');
+  syncPanelChrome();
 }
-$('bigMap').addEventListener('pointerdown',e=>{
-  const c=$('bigMap'),r=c.getBoundingClientRect();
-  const px=(e.clientX-r.left)/r.width*c.width, py=(e.clientY-r.top)/r.height*c.height;
-  const C=c.width/2, scale=(C-6)/WORLD_R;
-  const wx=(px-C)/scale, wz=(py-C)/scale;
-  if(Math.hypot(wx,wz)>WORLD_R+10) return;
-  // snap to a nearby POI when tapping close to one
-  const poi=navPois().find(p=>Math.hypot(p.x-wx,p.z-wz)<16);
-  setDestination(poi?{...poi}:{id:'pin',icon:'📍',name:'地圖標記點',x:wx,z:wz});
-  drawMapCanvas(c,true);
-});
+// Big-map gestures: drag pan / pinch zoom / tap = set navigation /
+// double-tap zoom / wheel zoom. Drag and tap are strictly distinguished.
+{
+  const c=$('bigMap');
+  const pointers=new Map();
+  let downAt=0,downX=0,downY=0,moved=0,pinchDist=0,lastTapAt=0,lastTapX=0,lastTapY=0;
+  const viewSize=()=>{ const r=c.getBoundingClientRect();
+    return {r,W:c.width,H:c.height,dpr:c.width/Math.max(r.width,1)}; };
+  const toCanvas=e=>{ const {r,dpr}=viewSize();
+    return [(e.clientX-r.left)*dpr,(e.clientY-r.top)*dpr]; };
+  c.addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    try{ c.setPointerCapture(e.pointerId); }catch(err){}
+    const [sx,sy]=toCanvas(e);
+    pointers.set(e.pointerId,{x:sx,y:sy});
+    if(pointers.size===1){ downAt=performance.now(); downX=sx; downY=sy; moved=0; }
+    if(pointers.size===2){
+      const [a,b]=[...pointers.values()];
+      pinchDist=Math.hypot(a.x-b.x,a.y-b.y); moved=99; // pinch is never a tap
+    }
+  });
+  c.addEventListener('pointermove',e=>{
+    if(!pointers.has(e.pointerId)) return;
+    const [sx,sy]=toCanvas(e);
+    const prev=pointers.get(e.pointerId);
+    pointers.set(e.pointerId,{x:sx,y:sy});
+    const {W,H}=viewSize();
+    if(pointers.size===1){
+      const dx=sx-prev.x, dy=sy-prev.y;
+      moved+=Math.abs(dx)+Math.abs(dy);
+      if(moved>4){ Object.assign(MAPVIEW,mapPanBy(MAPVIEW,W,H,WORLD_R,dx,dy)); drawBigMap(); }
+    } else if(pointers.size===2){
+      const [a,b]=[...pointers.values()];
+      const dist=Math.hypot(a.x-b.x,a.y-b.y);
+      const midX=(a.x+b.x)/2, midY=(a.y+b.y)/2;
+      if(pinchDist>0&&dist>0)
+        Object.assign(MAPVIEW,mapZoomAt(MAPVIEW,W,H,WORLD_R,midX,midY,dist/pinchDist));
+      pinchDist=dist; moved=99;
+      drawBigMap();
+    }
+  });
+  const endPointer=e=>{
+    if(!pointers.has(e.pointerId)) return;
+    const [sx,sy]=toCanvas(e);
+    pointers.delete(e.pointerId);
+    if(pointers.size<2) pinchDist=0;
+    if(pointers.size>0) return;
+    const {W,H,dpr}=viewSize();
+    const dt=performance.now()-downAt;
+    if(!isTapGesture((sx-downX)/dpr,(sy-downY)/dpr,dt)||moved>10*dpr) return;
+    const now=performance.now();
+    if(now-lastTapAt<380&&Math.hypot(sx-lastTapX,sy-lastTapY)<46*dpr){
+      lastTapAt=0;
+      Object.assign(MAPVIEW,mapZoomAt(MAPVIEW,W,H,WORLD_R,sx,sy,1.9));
+      drawBigMap(); return;
+    }
+    lastTapAt=now; lastTapX=sx; lastTapY=sy;
+    const w=mapScreenToWorld(MAPVIEW,W,H,WORLD_R,sx,sy);
+    if(Math.hypot(w.x,w.z)>WORLD_R+12) return;
+    const view=mapClampView(MAPVIEW,W,H,WORLD_R);
+    const snap=Math.max(14,20/view.scale);
+    const poi=navPois().find(p=>Math.hypot(p.x-w.x,p.z-w.z)<snap);
+    setDestination(poi?{...poi}:{id:'pin',icon:'📍',name:'地圖標記點',x:w.x,z:w.z});
+    drawBigMap();
+  };
+  c.addEventListener('pointerup',endPointer);
+  c.addEventListener('pointercancel',e=>{ pointers.delete(e.pointerId); pinchDist=0; });
+  c.addEventListener('lostpointercapture',e=>{ pointers.delete(e.pointerId); pinchDist=0; });
+  c.addEventListener('wheel',e=>{
+    e.preventDefault();
+    const [sx,sy]=toCanvas(e); const {W,H}=viewSize();
+    Object.assign(MAPVIEW,mapZoomAt(MAPVIEW,W,H,WORLD_R,sx,sy,e.deltaY<0?1.18:1/1.18));
+    drawBigMap();
+  },{passive:false});
+  const zoomBtn=factor=>()=>{
+    const {W,H}=viewSize();
+    Object.assign(MAPVIEW,mapZoomAt(MAPVIEW,W,H,WORLD_R,W/2,H/2,factor));
+    drawBigMap();
+  };
+  $('mapZoomIn').onclick=zoomBtn(1.45);
+  $('mapZoomOut').onclick=zoomBtn(1/1.45);
+  $('mapCenter').onclick=()=>{
+    MAPVIEW.cx=player.position.x; MAPVIEW.cz=player.position.z;
+    MAPVIEW.zoom=Math.max(MAPVIEW.zoom,2.2); drawBigMap();
+    toast('◎ 已置中到你的位置',1200);
+  };
+  addEventListener('resize',()=>{ if(!$('mapPanel').classList.contains('hidden')) drawBigMap(); });
+}
 
 // ---------- 駕駛：陸地 / 遊艇 / 飛機 + 故障磨損 ----------
 let dashDrawTimer=0;

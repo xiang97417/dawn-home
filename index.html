@@ -57,7 +57,7 @@
   </div>
 
   <div id="minimapWrap">
-    <canvas id="minimap" width="132" height="132"></canvas>
+    <canvas id="minimap" width="216" height="216"></canvas>
     <div id="zoneLabel">🏠 湖邊家園</div>
   </div>
 
@@ -118,13 +118,20 @@
   <div id="buildBar" class="hidden"></div>
 
   <div id="mapPanel" class="panel mapPanel hidden">
-    <h3>🗺️ 大地圖</h3>
-    <canvas id="bigMap" width="640" height="640"></canvas>
-    <div id="mapLegend">⭐ 你　💗 夥伴　🏠 營火／家　🚙 車庫停車區　🌱 菜園　📦 補給箱　🔫 工作台　⛽ 加油站<br>🧭 <b>點地圖任意位置</b>，或選下面地點，就會規劃沿道路的導航路線</div>
+    <div class="mapHead"><h3>🗺️ 大地圖</h3><div id="navMapStatus">拖曳移動・雙指縮放・點一下設定導航</div></div>
+    <div id="bigMapWrap">
+      <canvas id="bigMap" width="900" height="900"></canvas>
+      <div class="mapCtl">
+        <button id="mapZoomIn" aria-label="放大地圖" title="放大">＋</button>
+        <button id="mapZoomOut" aria-label="縮小地圖" title="縮小">－</button>
+        <button id="mapCenter" aria-label="置中到我的位置" title="置中到我的位置">◎</button>
+      </div>
+    </div>
+    <div id="mapLegend">⭐ 你　💗 夥伴　🏠 家　🚙 車庫　🌱 菜園　⛵ 碼頭　🛩️ 機場　🔫 工作台　⛽ 加油站　📦 補給箱（放大才看得到）</div>
     <div id="navPoiList"></div>
-    <div id="navMapStatus"></div>
-    <button class="wideBtn" data-close="mapPanel">關閉（M）</button>
   </div>
+
+  <div id="matHint" class="panel hidden"><div id="matHintBody"></div></div>
 
   <div id="backpackPanel" class="panel backpackPanel hidden">
     <h3>🎒 背包</h3>

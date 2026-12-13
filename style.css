@@ -610,3 +610,74 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--warm);outline-o
 }
 @media(pointer:fine){#btnMore{display:none!important}}
 #hud.editing #weaponWrap{display:flex!important}
+
+/* ============================================================
+   1.9.1 big map + panel close system + material hints
+   ============================================================ */
+/* every panel: visible X top-right, sticky while panel scrolls */
+.panelCloseX{position:sticky;top:0;float:right;z-index:8;width:44px;height:44px;
+  min-width:44px;min-height:44px;margin:-6px -6px -44px 8px;border-radius:50%;
+  border:1.5px solid rgba(255,220,170,.65);background:rgba(60,32,20,.92);
+  color:#fff3da;font-size:19px;font-weight:900;cursor:pointer;
+  box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.panelCloseX:active{background:rgba(247,151,30,.95)}
+#menuDrawer .panelCloseX{position:absolute;top:6px;right:6px;margin:0;float:none;width:38px;height:38px;min-width:38px;min-height:38px}
+#layoutEditor .panelCloseX{margin-top:0}
+#tutorialPanel .panelCloseX{position:absolute;top:6px;right:6px;margin:0;float:none}
+#tutorialPanel{position:absolute}
+#menuDrawer{padding-top:50px}
+/* dim backdrop: tap outside closes; HUD hidden behind the big map */
+#hud.panelOpen{pointer-events:auto;background:rgba(6,12,10,.42)}
+#hud.mapOpen{background:rgba(4,10,14,.62)}
+#hud.mapOpen>*:not(#mapPanel){visibility:hidden!important}
+#hud.panelOpen .panel,#hud.panelOpen #menuDrawer,#hud.panelOpen #layoutEditor,
+#hud.panelOpen #tutorialPanel{pointer-events:auto}
+/* big map panel fills the safe area, canvas flexes */
+.panel.mapPanel{width:min(880px,calc(100vw - var(--sal) - var(--sar) - 16px));
+  height:calc(100dvh - var(--sat) - var(--sab) - 16px);max-height:none;
+  display:flex;flex-direction:column;overflow:hidden;padding:12px 14px;text-align:left}
+.panel.mapPanel.hidden{display:none!important}
+.mapHead{display:flex;align-items:baseline;gap:12px;padding-right:52px;flex:none}
+.mapHead h3{margin:0;flex:none}
+#navMapStatus{font-size:12.5px;color:#cfe6ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bigMapWrap{position:relative;flex:1;min-height:0;margin-top:8px;border-radius:16px;
+  overflow:hidden;border:2px solid rgba(255,217,138,.55);background:#12303e}
+#bigMap{position:absolute;inset:0;width:100%;height:100%;display:block;
+  cursor:grab;touch-action:none}
+#bigMap:active{cursor:grabbing}
+.mapCtl{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:8px;z-index:3}
+.mapCtl button{width:46px;height:46px;min-width:46px;min-height:46px;border-radius:50%;
+  border:1.5px solid rgba(255,220,170,.7);background:rgba(24,28,22,.82);
+  color:#fff3da;font-size:21px;font-weight:900;cursor:pointer;backdrop-filter:blur(4px)}
+.mapCtl button:active{background:rgba(247,151,30,.92)}
+#mapLegend{flex:none;font-size:12px;color:#e8dcc0;margin:8px 2px 0;line-height:1.5}
+.panel.mapPanel #navPoiList{flex:none;display:flex;gap:6px;overflow-x:auto;
+  padding:8px 2px 2px;touch-action:pan-x;scrollbar-width:thin}
+.panel.mapPanel #navPoiList button{flex:none;white-space:nowrap}
+@media(max-height:500px){#mapLegend{display:none}.mapHead h3{font-size:16px}}
+/* build bar: sticky header (完成/X always reachable) + scrollable items */
+#buildBar{display:flex;flex-direction:column;gap:6px;pointer-events:auto}
+#buildBar.hidden{display:none!important}
+.buildHead{display:flex;align-items:center;gap:8px;background:rgba(36,27,18,.92);
+  border:1.5px solid rgba(255,220,170,.55);border-radius:14px;padding:6px 8px 6px 14px;
+  font-weight:800;font-size:13.5px;color:#fff3da}
+.buildHead .buildCost{font-size:12px;color:#ffe9b8}
+.buildDone{background:rgba(46,140,70,.92)!important;border-color:#9fe8b0!important;
+  font-weight:900;min-width:76px;min-height:44px}
+.buildX{background:rgba(120,40,32,.92)!important;min-width:44px;min-height:44px;font-weight:900}
+.buildItems{display:flex;gap:6px;overflow-x:auto;max-width:100%;padding-bottom:4px;
+  touch-action:pan-x;scrollbar-width:thin}
+.buildItems .buildBtn{flex:none}
+.buildBtn.cant{opacity:.55}
+#btnBuild.on{background:rgba(46,140,70,.9)!important;border-color:#9fe8b0}
+/* material chips + hint panel */
+.matChip{display:inline-block;padding:1px 7px;margin:1px 0;border-radius:99px;
+  background:rgba(255,217,138,.16);border:1px solid rgba(255,217,138,.45);
+  cursor:pointer;pointer-events:auto}
+.matChip.lack{background:rgba(255,95,109,.22);border-color:rgba(255,140,150,.8);color:#ffd7da}
+.matChip:active{background:rgba(247,151,30,.85)}
+#matHint{z-index:14}
+.matHintBtns{display:flex;flex-direction:column;gap:2px}
+.panel h3{padding-right:52px}
+.buildHead{flex-wrap:wrap}
+#matHint{width:min(420px,calc(100vw - var(--sal) - var(--sar) - 24px))}
