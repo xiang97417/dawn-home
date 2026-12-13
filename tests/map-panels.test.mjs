@@ -75,6 +75,24 @@ for(const it of items) ok(new RegExp(`^  ${it}:\\{short:`, 'm').test(srcBlock),
 ok(src.includes('showMaterialHint')&&src.includes('data-mat'),'tap material -> hint');
 ok(src.includes('nearestMaterialSource')&&src.includes('導航去採集'),'nearest source + navigate');
 ok(src.includes('missingMaterials(BUILD_DEFS.bed.cost)'),'quest hint when lacking bed material');
+// ---- 1.9.2 big-map layout audit: canvas area >70% of panel ----
+// Layout model mirrors style.css 1.9.2 constants: panel inset 8px/side,
+// padding 6px 10px, grid rows head 24 + gap 4 + map 1fr + gap 4 + strip 38.
+ok(css.includes('grid-template-rows:auto minmax(0,1fr) auto'),'map panel grid: map row is 1fr');
+ok(css.includes('position:fixed;transform:none;z-index:14'),'map panel fixed inset, no dvh height dependency');
+ok(!/\.panel\.mapPanel\{[^}]*100dvh/.test(css.slice(css.indexOf('1.9.2 big-map'))),
+  '1.9.2 map panel does not rely on 100dvh');
+ok(css.includes('#bigMapWrap{flex:none;height:100%;min-height:200px'),'canvas wrap cannot collapse to 0');
+ok(html.includes('id="navPoiStrip"')&&html.includes('id="navPoiToggle"'),'destination strip collapsible');
+ok(src.includes("strip.classList.toggle('collapsed')"),'destination strip toggle wired');
+ok(src.includes('bigMapRetry'),'drawBigMap retries until layout settles');
+for(const [vw,vh] of [[915,412],[800,360],[740,360],[1280,720],[412,915],[360,640]]){
+  const panelW=Math.min(vw-16,1100), panelH=vh-16;
+  const canvasW=panelW-20, canvasH=panelH-12-24-4-4-38;
+  const ratio=(canvasW*canvasH)/(panelW*panelH);
+  ok(canvasH>=200,`canvas height sane ${vw}x${vh}: ${canvasH}`);
+  ok(ratio>0.70,`canvas area >70% panel ${vw}x${vh}: ${(ratio*100).toFixed(1)}%`);
+}
 console.log('items covered',items.length,'panels',panelIds.length);
 console.log(fail?`FAIL ${fail}`:'MAP/PANEL/MATERIAL AUDIT PASS');
 process.exit(fail?1:0);

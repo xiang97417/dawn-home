@@ -11,7 +11,7 @@
     "test": "node server/test.mjs && node tests/hud-layout.test.mjs && node tests/map-panels.test.mjs"
   },
   "type": "module",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "dependencies": {
     "pg": "^8.13.0"
   }

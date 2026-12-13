@@ -681,3 +681,41 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--warm);outline-o
 .panel h3{padding-right:52px}
 .buildHead{flex-wrap:wrap}
 #matHint{width:min(420px,calc(100vw - var(--sal) - var(--sar) - 24px))}
+
+/* ============================================================
+   1.9.2 big-map layout fix: canvas must dominate the panel.
+   Root cause of "only destination list visible": panel height
+   relied on 100dvh + env() inside CSS vars; where unsupported
+   the height dropped, panel shrank to content and the flex
+   canvas wrap collapsed to 0. Now: fixed inset (env used
+   directly), grid rows head / map(1fr) / destination strip.
+   ============================================================ */
+.panel.mapPanel{position:fixed;transform:none;z-index:14;
+  top:max(8px,env(safe-area-inset-top));bottom:max(8px,env(safe-area-inset-bottom));
+  left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));
+  width:auto;height:auto;max-width:1100px;max-height:none;margin:0 auto;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:4px;
+  padding:6px 10px;overflow:hidden}
+.panel.mapPanel.hidden{display:none!important}
+.panel.mapPanel .panelCloseX{position:absolute;top:6px;right:6px;margin:0;float:none;
+  width:40px;height:40px;min-width:40px;min-height:40px;z-index:5}
+.mapHead{min-height:24px;align-items:center;padding-right:48px}
+.mapHead h3{font-size:16px}
+#bigMapWrap{flex:none;height:100%;min-height:200px;margin-top:0;z-index:1}
+#bigMap{position:absolute;inset:0;width:100%!important;height:100%;z-index:1}
+.mapCtl{z-index:4}
+/* legend floats over the map corner, never eats a layout row */
+#mapLegend{position:absolute;left:16px;bottom:52px;z-index:3;pointer-events:none;
+  max-width:min(70%,560px);margin:0;padding:4px 10px;border-radius:10px;
+  background:rgba(16,22,18,.62);font-size:11.5px;line-height:1.45}
+@media(max-height:500px){#mapLegend{display:none}}
+/* destination shortcuts: one small collapsible horizontal strip */
+#navPoiStrip{display:flex;align-items:center;gap:6px;min-height:38px;max-height:44px;overflow:hidden}
+#navPoiToggle{flex:none;min-height:36px;padding:6px 10px;border-radius:99px;
+  border:1.5px solid rgba(255,220,170,.55);background:rgba(60,42,24,.9);
+  color:#fff3da;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.panel.mapPanel #navPoiList{flex:1;min-width:0;display:flex;flex-wrap:nowrap;gap:6px;
+  overflow-x:auto;overflow-y:hidden;padding:2px;touch-action:pan-x;scrollbar-width:thin}
+.panel.mapPanel #navPoiList button{flex:none;white-space:nowrap;min-height:36px;
+  padding:6px 11px;font-size:13px}
+#navPoiStrip.collapsed #navPoiList{display:none}

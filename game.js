@@ -6510,10 +6510,26 @@ function drawMapChrome(x,W,H,scale,u){
   x.fillStyle='#fff8e6'; x.font=`bold ${11.5*u}px sans-serif`; x.textAlign='left';
   x.fillText(bar.meters>=1000?(bar.meters/1000)+' km':bar.meters+' m',bx,by-9*u);
 }
+// older Android WebViews may lack Canvas roundRect: polyfill so map draw never throws
+if(typeof CanvasRenderingContext2D!=='undefined'&&!CanvasRenderingContext2D.prototype.roundRect){
+  CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){
+    r=Math.min(r,w/2,h/2);
+    this.moveTo(x+r,y); this.arcTo(x+w,y,x+w,y+h,r); this.arcTo(x+w,y+h,x,y+h,r);
+    this.arcTo(x,y+h,x,y,r); this.arcTo(x,y,x+w,y,r); this.closePath(); return this;
+  };
+}
+let bigMapRetry=0;
 function drawBigMap(){
   const c=$('bigMap'), wrap=$('bigMapWrap'); if(!c||!wrap) return;
   const rect=wrap.getBoundingClientRect();
-  if(rect.width<40||rect.height<40) return;
+  if(rect.width<40||rect.height<40){
+    // layout not settled yet (panel just opened): retry next frames, never stay blank
+    if(!$('mapPanel').classList.contains('hidden')&&bigMapRetry<12){
+      bigMapRetry++; requestAnimationFrame(drawBigMap);
+    }
+    return;
+  }
+  bigMapRetry=0;
   const dpr=clamp(devicePixelRatio||1,1,2);
   const W=Math.round(rect.width*dpr), H=Math.round(rect.height*dpr);
   if(c.width!==W||c.height!==H){ c.width=W; c.height=H; }
@@ -6545,7 +6561,9 @@ function toggleMap(){
   if(panel.classList.contains('hidden')){
     panel.classList.remove('hidden');
     renderNavPois();
-    requestAnimationFrame(drawBigMap);
+    bigMapRetry=0;
+    requestAnimationFrame(()=>requestAnimationFrame(drawBigMap));
+    setTimeout(drawBigMap,120);
   } else closePanel('mapPanel');
   syncPanelChrome();
 }
@@ -6627,6 +6645,12 @@ function toggleMap(){
     const {W,H}=viewSize();
     Object.assign(MAPVIEW,mapZoomAt(MAPVIEW,W,H,WORLD_R,W/2,H/2,factor));
     drawBigMap();
+  };
+  $('navPoiToggle').onclick=()=>{
+    const strip=$('navPoiStrip'), collapsed=strip.classList.toggle('collapsed');
+    $('navPoiToggle').textContent=collapsed?'🧭 目的地 ▸':'🧭 目的地 ▾';
+    $('navPoiToggle').setAttribute('aria-expanded',String(!collapsed));
+    requestAnimationFrame(drawBigMap);
   };
   $('mapZoomIn').onclick=zoomBtn(1.45);
   $('mapZoomOut').onclick=zoomBtn(1/1.45);
