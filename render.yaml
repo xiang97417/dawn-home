@@ -1,0 +1,9 @@
+# 《曙光家園》獨立服務（跟星月完全分開部署）
+services:
+  - type: web
+    name: dawn-home
+    runtime: node
+    plan: free
+    buildCommand: "true"
+    startCommand: node server/server.mjs
+    healthCheckPath: /health
