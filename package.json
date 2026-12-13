@@ -8,10 +8,10 @@
   "scripts": {
     "check": "node --check game.js && node --check config.js && node --check server/server.mjs && node --check server/rooms.mjs && node --check server/accounts.mjs && node --check server/test.mjs",
     "start": "node server/server.mjs",
-    "test": "node server/test.mjs"
+    "test": "node server/test.mjs && node tests/hud-layout.test.mjs"
   },
   "type": "module",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "dependencies": {
     "pg": "^8.13.0"
   }

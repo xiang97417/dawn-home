@@ -101,8 +101,8 @@ try {
     weapons: ['bow', 'pistol', 'sniper', 'bogus-gun'], outfit: 'hanfu', camMode: 'first', fuel: 63,
     quality: 'low', mags: { pistol: 3, rifle: 99, sniper: -2, bogus: 5 },
     weaponSlots: { primary: 'sniper', secondary: 'pistol', melee: 'bogus' },
-    controls: { active: 'custom1', layouts: {
-      custom1: { fire: { x: 150, y: -5, scale: 9, opacity: 0 }, bogusBtn: { x: 1, y: 1 } },
+    controls: { v: 2, active: 'custom1', layouts: {
+      custom1: { fire: { x: 150, y: -5, scale: 9, opacity: 0, c: 1 }, bogusBtn: { x: 1, y: 1 } },
       shooter: { joystick: { x: 20, y: 65, scale: 1.4, opacity: .5 } } } },
     backpackTier: 2, tutorialDone: true,
     vehicleSel: { car: 'sports', moto: 'bogus', truck: 'tanker', boat: 'sailboat', plane: 'seaplane' },
@@ -195,11 +195,13 @@ try {
     && sv.json.save.controls.active === 'custom1'
     && sv.json.save.controls.layouts.custom1.fire.x === 100
     && sv.json.save.controls.layouts.custom1.fire.y === 0
-    && sv.json.save.controls.layouts.custom1.fire.scale === 1.8
+    && sv.json.save.controls.layouts.custom1.fire.scale === 1.3
+    && sv.json.save.controls.v === 2
+    && sv.json.save.controls.layouts.custom1.fire.c === 1
     && sv.json.save.controls.layouts.custom1.fire.opacity === .25
     && !('bogusBtn' in sv.json.save.controls.layouts.custom1)
     && sv.json.save.controls.layouts.shooter.joystick.x === 20
-    && sv.json.save.controls.layouts.default.fire.x === 88
+    && sv.json.save.controls.layouts.default.fire.x === 94
     && !!sv.json.save.controls.layouts.custom2.weapons,
     JSON.stringify(sv.json.save.controls));
   const stale = { ...saveV2, updatedAt: 1_600_000_000_000, inv: { ...saveV2.inv, wood: 1 } };

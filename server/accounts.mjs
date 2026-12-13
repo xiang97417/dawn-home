@@ -103,23 +103,26 @@ const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 export const CONTROL_IDS = ['joystick','fire','ads','jump','crouch','prone',
   'sprint','interact','reload','build','eat','place','weapons'];
 const LAYOUT_IDS = ['default','shooter','custom1','custom2'];
+// 1.9.0: layout v2 (edge-anchored minimal HUD). Pre-v2 layouts are
+// discarded once so the huge overlapping buttons never come back.
 const CONTROL_PRESETS = {
-  default:{joystick:[13,72],sprint:[13,48],fire:[88,70],ads:[76,56],
-    jump:[89,47],crouch:[77,83],prone:[65,86],interact:[66,68],
-    reload:[65,50],build:[34,90],eat:[43,90],place:[52,90],weapons:[50,93]},
-  shooter:{joystick:[12,70],sprint:[23,84],fire:[86,66],ads:[72,76],
-    jump:[90,42],crouch:[74,90],prone:[62,90],interact:[62,60],
-    reload:[76,46],build:[30,90],eat:[39,90],place:[48,90],weapons:[50,93]},
+  default:{joystick:[10,80],sprint:[22,88],fire:[94,86],ads:[94,64],
+    jump:[84,86],crouch:[84,66],prone:[34,88],interact:[74,86],
+    reload:[28,88],build:[40,88],eat:[46,88],place:[52,88],weapons:[88,42]},
+  shooter:{joystick:[10,80],sprint:[22,88],fire:[94,84],ads:[94,62],
+    jump:[84,86],crouch:[84,66],prone:[34,88],interact:[74,86],
+    reload:[28,88],build:[40,88],eat:[46,88],place:[52,88],weapons:[88,42]},
 };
 export function cleanQuality(raw) {
   return ['auto','ultra','high','medium','low'].includes(raw) ? raw : 'auto';
 }
 export function cleanControlLayouts(raw) {
   const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  const fresh = src.v !== 2;
   const layouts = {};
   for (const lid of LAYOUT_IDS) {
     const preset = CONTROL_PRESETS[lid === 'shooter' ? 'shooter' : 'default'];
-    const given = (src.layouts && typeof src.layouts === 'object')
+    const given = (!fresh && src.layouts && typeof src.layouts === 'object')
       ? src.layouts[lid] : null;
     const out = {};
     for (const cid of CONTROL_IDS) {
@@ -128,13 +131,14 @@ export function cleanControlLayouts(raw) {
       out[cid] = {
         x: +clampNum(e.x, 0, 100, preset[cid][0]).toFixed(2),
         y: +clampNum(e.y, 0, 100, preset[cid][1]).toFixed(2),
-        scale: +clampNum(e.scale, .6, 1.8, 1).toFixed(2),
+        scale: +clampNum(e.scale, .7, 1.3, 1).toFixed(2),
         opacity: +clampNum(e.opacity, .25, 1, .92).toFixed(2),
+        ...(e.c ? { c: 1 } : {}),
       };
     }
     layouts[lid] = out;
   }
-  return { active: LAYOUT_IDS.includes(src.active) ? src.active : 'default',
+  return { v: 2, active: LAYOUT_IDS.includes(src.active) ? src.active : 'default',
     layouts };
 }
 const MAG_SIZES = { crossbow:1, pistol:12, shotgun:6, rifle:30, sniper:5 };

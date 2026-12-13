@@ -31,20 +31,23 @@
       <div id="avatarFace">🧑</div>
       <div id="avatarMeta">
         <div id="hudName">云卿</div>
-        <div id="hudLevel">🌅 曙光家園・第 1 天</div>
+        <div class="bar hpBar"><div id="hpFill"></div></div>
       </div>
       <div id="hudHpNum">100</div>
     </div>
-    <div class="barRow"><span>❤️ 生命</span><div class="bar"><div id="hpFill"></div></div><b id="hpText">100</b></div>
-    <div class="barRow"><span>🍗 飽食</span><div class="bar hunger"><div id="hungerFill"></div></div><b id="hungerText">100</b></div>
-    <div class="barRow"><span>💧 口渴</span><div class="bar thirst"><div id="thirstFill"></div></div><b id="thirstText">100</b></div>
-    <div class="barRow"><span>🚽 廁所</span><div class="bar toilet"><div id="toiletFill"></div></div><b id="toiletText">100</b></div>
-    <div class="barRow"><span>🛁 清潔</span><div class="bar hygiene"><div id="hygieneFill"></div></div><b id="hygieneText">100</b></div>
-    <div class="barRow"><span>😴 精力</span><div class="bar energy"><div id="energyFill"></div></div><b id="energyText">100</b></div>
-    <div class="barRow"><span>🏃 體力</span><div class="bar stamina"><div id="staminaFill"></div></div><b id="staminaText">100</b></div>
-    <div id="bodyStatus">😊 身體狀況良好</div>
-    <div id="roomLabel"></div>
-    <div id="saveLabel"></div>
+    <div id="needsRow">
+      <span class="need" title="飽食">🍗<i class="nbar"><i id="hungerFill"></i></i><b id="hungerText">100</b></span>
+      <span class="need" title="口渴">💧<i class="nbar"><i id="thirstFill"></i></i><b id="thirstText">100</b></span>
+      <span class="need" title="廁所">🚽<i class="nbar"><i id="toiletFill"></i></i><b id="toiletText">100</b></span>
+      <span class="need" title="清潔">🛁<i class="nbar"><i id="hygieneFill"></i></i><b id="hygieneText">100</b></span>
+      <span class="need" title="精力">😴<i class="nbar"><i id="energyFill"></i></i><b id="energyText">100</b></span>
+      <span class="need" title="體力">🏃<i class="nbar"><i id="staminaFill"></i></i><b id="staminaText">100</b></span>
+    </div>
+    <div id="hudLevel" class="hiddenMeta">🌅 曙光家園・第 1 天</div>
+    <div id="bodyStatus" class="hiddenMeta">😊 身體狀況良好</div>
+    <div id="roomLabel" class="hiddenMeta"></div>
+    <div id="saveLabel" class="hiddenMeta"></div>
+    <span id="hpText" class="hiddenMeta">100</span>
   </div>
 
   <div id="topCenter">
@@ -61,12 +64,14 @@
   <div id="activityFeed" aria-live="polite"></div>
 
   <div id="inventory"></div>
-  <div id="weaponSlots" data-control="weapons">
-    <button class="slotBtn" data-slot="1" title="主武器 (1)"></button>
-    <button class="slotBtn" data-slot="2" title="副武器 (2)"></button>
-    <button class="slotBtn" data-slot="3" title="近戰 (3)"></button>
+  <div id="weaponWrap" data-control="weapons">
+    <div id="ammoHud"></div>
+    <div id="weaponSlots">
+      <button class="slotBtn" data-slot="1" title="主武器 (1)"></button>
+      <button class="slotBtn" data-slot="2" title="副武器 (2)"></button>
+      <button class="slotBtn" data-slot="3" title="近戰 (3)"></button>
+    </div>
   </div>
-  <div id="ammoHud"></div>
   <div id="stanceHud">🧍 站立</div>
   <div id="prompt" class="hidden"></div>
   <div id="toast" class="hidden"></div>
@@ -229,7 +234,7 @@
       <p><b>🧍 身體</b>：按 <b>O</b> 看身體狀態。Q 吃東西、喝水瓶解渴，家裡有浴室（廁所／淋浴／洗手台）和健身角（跑步機／臥推／啞鈴），也能自己蓋。太渴、憋太久、太髒、太累會掉體力和血，記得照顧自己。</p>
       <p><b>B</b> 建造模式　<b>1–8</b> 選建材　<b>R</b> 旋轉　<b>滑鼠點擊／放置鍵</b> 放置</p>
       <p><b>H</b> 說明　<b>N</b> 靜音</p>
-      <p>手機：左搖桿移動、衝刺鍵開關奔跑，右側大開火鍵按住連發，瞄準鍵開鏡，跳／蹲／趴／互動／換彈都在右邊，拖曳畫面轉鏡頭。按鈕位置不順手就用 🎛️ 自己排。</p>
+      <p>手機：左搖桿移動（推到底衝刺），右邊開火／瞄準／跳／蹲，靠近東西才出現互動鍵；衝刺、換彈、趴下、建造、吃東西收在 ••• 裡，右上 ☰ 是選單。拖曳畫面轉鏡頭。</p>
       <p>大地圖有湖泊、森林、花海草原、丘陵、小鎮遺跡和第二個湖，道路都連通，開車騎車去兜風吧。雙人輸入相同房間代碼即可一起玩，衣服和武器也會同步。</p>
     </div>
     <button class="wideBtn" id="replayTutorialBtn">🎓 重看新手教學</button>
@@ -242,13 +247,14 @@
   <button id="btnAds" class="ctlBtn" data-control="ads"><span class="ctlIcon">🎯</span><span class="ctlLabel">瞄準</span></button>
   <button id="btnJump" class="ctlBtn" data-control="jump"><span class="ctlIcon">⬆</span><span class="ctlLabel">跳躍</span></button>
   <button id="btnCrouch" class="ctlBtn" data-control="crouch"><span class="ctlIcon">🦵</span><span class="ctlLabel">蹲下</span></button>
-  <button id="btnProne" class="ctlBtn" data-control="prone"><span class="ctlIcon">🛌</span><span class="ctlLabel">趴下</span></button>
-  <button id="btnSprint" class="ctlBtn" data-control="sprint"><span class="ctlIcon">🏃</span><span class="ctlLabel">衝刺</span></button>
-  <button id="btnInteract" class="ctlBtn" data-control="interact"><span class="ctlIcon">✋</span><span class="ctlLabel">互動</span></button>
-  <button id="btnReload" class="ctlBtn" data-control="reload"><span class="ctlIcon">⟳</span><span class="ctlLabel">換彈</span></button>
-  <button id="btnBuild" class="ctlBtn smallBtn" data-control="build"><span class="ctlIcon">🔨</span><span class="ctlLabel">建造</span></button>
-  <button id="btnEat" class="ctlBtn smallBtn" data-control="eat"><span class="ctlIcon">🍗</span><span class="ctlLabel">吃</span></button>
-  <button id="btnPlace" class="ctlBtn smallBtn hidden" data-control="place"><span class="ctlIcon">📌</span><span class="ctlLabel">放置</span></button>
+  <button id="btnProne" class="ctlBtn secondaryBtn" data-control="prone"><span class="ctlIcon">🛌</span><span class="ctlLabel">趴下</span></button>
+  <button id="btnSprint" class="ctlBtn secondaryBtn" data-control="sprint"><span class="ctlIcon">🏃</span><span class="ctlLabel">衝刺</span></button>
+  <button id="btnInteract" class="ctlBtn contextHidden" data-control="interact"><span class="ctlIcon">✋</span><span class="ctlLabel">互動</span></button>
+  <button id="btnReload" class="ctlBtn secondaryBtn" data-control="reload"><span class="ctlIcon">⟳</span><span class="ctlLabel">換彈</span></button>
+  <button id="btnBuild" class="ctlBtn secondaryBtn" data-control="build"><span class="ctlIcon">🔨</span><span class="ctlLabel">建造</span></button>
+  <button id="btnEat" class="ctlBtn secondaryBtn" data-control="eat"><span class="ctlIcon">🍗</span><span class="ctlLabel">吃</span></button>
+  <button id="btnPlace" class="ctlBtn secondaryBtn hidden" data-control="place"><span class="ctlIcon">📌</span><span class="ctlLabel">放置</span></button>
+  <button id="btnMore" aria-label="更多動作" title="更多：衝刺/換彈/趴下/建造/吃">•••</button>
 
   <!-- 自訂控制配置 editor -->
   <div id="layoutEditor" class="hidden">
@@ -260,7 +266,7 @@
       <button data-layout-tab="custom2">自訂2</button>
     </div>
     <div id="layoutSelectedName">已選：開火</div>
-    <label class="layoutSlider">大小 <input id="layoutScale" type="range" min="0.6" max="1.8" step="0.05" value="1"><b id="layoutScaleVal">100%</b></label>
+    <label class="layoutSlider">大小 <input id="layoutScale" type="range" min="0.7" max="1.3" step="0.05" value="1"><b id="layoutScaleVal">100%</b></label>
     <label class="layoutSlider">透明度 <input id="layoutOpacity" type="range" min="0.25" max="1" step="0.05" value="0.92"><b id="layoutOpacityVal">92%</b></label>
     <div class="layoutQuality">畫質
       <button data-quality="auto">自動</button>
@@ -277,21 +283,25 @@
     <div class="layoutHint">拖曳畫面上的按鈕和搖桿排位置；編輯時按鈕不會觸發動作。支援 90/120Hz 螢幕，不鎖幀。</div>
   </div>
   <div id="topBtns">
-    <button id="btnQuality" class="qualityBtn" title="畫質：自動/高/中/低">畫質・自動</button>
-    <button id="btnLayout" aria-label="自訂控制配置" title="自訂控制配置">🎛️</button>
+    <button id="btnMenu" aria-label="選單" title="選單">☰</button>
     <button id="btnBackpack" aria-label="背包" title="背包 (I)">🎒</button>
     <button id="btnMap" aria-label="大地圖" title="大地圖 (M)">🗺️</button>
-    <button id="btnCraft" aria-label="工作台" title="工作台造槍 (C)">🔫</button>
-    <button id="btnWardrobe" aria-label="衣櫃" title="衣櫃 (G)">👕</button>
-    <button id="btnGarage" aria-label="車庫" title="車庫選車/改裝 (P)">🚙</button>
-    <button id="btnGarden" aria-label="菜園" title="家園菜園 (J)">🌱</button>
-    <button id="btnCam" aria-label="視角" title="第一/第三人稱視角 (V)">📷</button>
-    <button id="btnNav" aria-label="導航" title="導航／大地圖 (M)">🧭</button>
-    <button id="btnRepairTop" aria-label="維修" title="車輛維修 (U)">🔧</button>
-    <button id="btnBody" aria-label="身體狀態" title="身體狀態 (O)">🧍</button>
-    <button id="btnWeapon" aria-label="切換武器" title="切換武器 (7／1·2·3 武器槽)">🏹</button>
-    <button id="btnHelp" aria-label="說明" title="說明 (H)">？</button>
   </div>
+  <div id="menuDrawer" class="hidden">
+    <button id="btnQuality" class="qualityBtn" title="畫質：自動/極致/高/中/低">畫質・自動</button>
+    <button id="btnLayout" title="自訂控制配置">🎛️ 配置</button>
+    <button id="btnCraft" title="工作台造槍 (C)">🔫 工作台</button>
+    <button id="btnWardrobe" title="衣櫃 (G)">👕 衣櫃</button>
+    <button id="btnGarage" title="車庫選車/改裝 (P)">🚙 車庫</button>
+    <button id="btnGarden" title="家園菜園 (J)">🌱 菜園</button>
+    <button id="btnCam" title="第一/第三人稱視角 (V)">📷 視角</button>
+    <button id="btnNav" title="導航／大地圖 (M)">🧭 導航</button>
+    <button id="btnRepairTop" title="車輛維修 (U)">🔧 維修</button>
+    <button id="btnBody" title="身體狀態 (O)">🧍 身體</button>
+    <button id="btnWeapon" title="切換武器 (7)">🏹 武器</button>
+    <button id="btnHelp" title="說明 (H)">？ 說明</button>
+  </div>
+</div>
 </div>
 
 <!-- Start screen -->

@@ -271,7 +271,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
 .reloadBar{width:110px;height:6px;margin:4px 0 0 auto;background:rgba(255,255,255,.25);border-radius:99px;overflow:hidden}
 .reloadBar>div{height:100%;background:#ffd166;border-radius:99px}
 #stanceHud{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 104px);background:rgba(10,18,30,.55);border:1px solid rgba(255,255,255,.3);border-radius:99px;padding:3px 11px;font-size:12px;font-weight:800;pointer-events:none;z-index:6;backdrop-filter:blur(5px)}
-#hud.inVehicle:not(.editing) .ctlBtn,#hud.inVehicle:not(.editing) #weaponSlots,#hud.inVehicle:not(.editing) #ammoHud,#hud.inVehicle:not(.editing) #stanceHud{display:none!important}
+#hud.inVehicle:not(.editing) .ctlBtn,#hud.inVehicle:not(.editing) #weaponWrap{display:none!important}
 @media(pointer:coarse){
   .ctlBtn{display:flex}
   #joystick{display:block}
@@ -505,3 +505,108 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--warm);outline-o
   #clusterCanvas,#cockpitHud.first #clusterCanvas{width:min(430px,92vw)}
   #driveTouch button{min-width:64px;height:64px}
 }
+
+/* ============================================================
+   1.9.0 minimal HUD — small edge-anchored controls, nothing huge,
+   nothing overlapping. Sizes here MUST match CONTROL_SIZES in game.js.
+   ============================================================ */
+.hiddenMeta{display:none!important}
+#statusCard{width:172px;padding:6px 9px;border-radius:12px}
+#avatarRow{gap:7px;margin-bottom:4px}
+#avatarFace{width:32px;height:32px;flex-basis:32px;font-size:18px;border-width:1.5px}
+#hudName{font-size:13px;line-height:1.15}
+#hudHpNum{font-size:16px}
+.hpBar{height:7px;margin-top:3px}
+#needsRow{display:flex;gap:5px;justify-content:space-between}
+.need{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11px;line-height:1}
+.need b{font-size:9px;color:#f3e2c2;font-weight:700}
+.nbar{display:block;width:20px;height:3px;background:rgba(0,0,0,.5);border-radius:99px;overflow:hidden}
+.nbar i{display:block;height:100%;width:100%;background:#a8c686;border-radius:99px}
+#topCenter{max-width:min(34vw,300px);gap:3px}
+#compass{font-size:11px;padding:2px 10px}
+#questPill{font-size:11.5px;padding:3px 11px}
+#clock{display:none}
+#minimap{width:72px;height:72px;border-width:2px}
+#zoneLabel{width:72px;height:18px;font-size:10px;padding:1px 4px;text-align:center;
+  overflow:hidden;text-overflow:ellipsis}
+#topBtns{top:calc(var(--safe-t) + 98px);max-width:132px;flex-wrap:nowrap;gap:6px}
+#topBtns button{width:40px;height:40px;min-width:40px;min-height:40px;font-size:16px}
+#menuDrawer{position:absolute;top:calc(var(--safe-t) + 144px);right:var(--safe-r);
+  width:216px;display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;
+  background:var(--panel-bg);border:1px solid var(--panel-border);border-radius:14px;
+  backdrop-filter:blur(9px);z-index:11;pointer-events:auto}
+#menuDrawer button{min-height:40px;border-radius:10px;border:1px solid rgba(255,220,170,.4);
+  background:rgba(42,31,20,.7);color:#fff3da;font-size:13px;font-weight:800;cursor:pointer}
+#activityFeed{top:calc(var(--safe-t) + 74px);max-width:220px}
+.feedItem{font-size:11.5px;padding:4px 8px}
+#inventory,#stanceHud{display:none!important}
+.ctlBtn{width:52px;height:52px}
+.ctlBtn .ctlIcon{font-size:18px}
+.ctlBtn .ctlLabel{font-size:10px}
+.ctlBtn.fireBtn{width:64px;height:64px}
+.ctlBtn.fireBtn .ctlIcon{font-size:26px}
+.ctlBtn.fireBtn .ctlLabel{font-size:11px}
+.ctlBtn.secondaryBtn{width:48px;height:48px}
+.ctlBtn.secondaryBtn .ctlIcon{font-size:16px}
+#hud:not(.showMore):not(.editing) .secondaryBtn{display:none!important}
+#hud:not(.editing) .contextHidden{display:none!important}
+#btnMore{position:absolute;right:calc(var(--safe-r) + 164px);bottom:calc(var(--safe-b) + 80px);
+  width:44px;height:44px;border-radius:50%;border:1.5px solid rgba(255,228,180,.55);
+  background:rgba(44,33,21,.55);color:#fff;font-size:16px;font-weight:900;
+  pointer-events:auto;cursor:pointer;z-index:6;backdrop-filter:blur(4px)}
+#btnMore.on{background:rgba(247,151,30,.85)}
+#hud.inVehicle:not(.editing) #btnMore{display:none!important}
+#joystick{width:104px;height:104px}
+#stick{width:44px;height:44px}
+#weaponWrap{position:absolute;width:148px;height:58px;display:flex;flex-direction:column;
+  align-items:flex-end;justify-content:flex-end;gap:3px;pointer-events:auto;z-index:6}
+#weaponSlots{position:static;display:flex;gap:4px}
+.slotBtn{width:44px;height:36px;min-height:36px;border-radius:9px;padding:1px 2px}
+.slotBtn .slotIcon{font-size:14px}
+.slotBtn .slotName{font-size:9px}
+.slotBtn .slotKey{font-size:8px;left:3px}
+.slotBtn .slotMag{font-size:8px;right:3px}
+#ammoHud{position:static;text-align:right}
+.ammoWeapon{display:none}
+.ammoCount{font-size:19px;display:inline}
+.ammoCount span{font-size:12px}
+.ammoHint{display:inline;font-size:10px;margin-left:5px}
+.reloadBar{width:64px;height:4px;margin-top:2px}
+#prompt{bottom:calc(var(--safe-b) + 84px);font-size:13px;padding:6px 14px;max-width:46vw}
+#buildBar{bottom:calc(var(--safe-b) + 84px);max-width:64vw}
+.buildBtn{min-height:40px;font-size:11px;padding:5px 8px}
+#toast{top:calc(var(--safe-t) + 58px);font-size:13px;padding:7px 14px}
+#tutorialPanel{width:min(420px,62vw);bottom:calc(var(--safe-b) + 84px);
+  max-height:42dvh;padding:11px 14px}
+#tutorialTitle{font-size:16px}#tutorialText{font-size:13px}
+@media(pointer:coarse){
+  #minimap{width:72px;height:72px}
+  #topBtns{top:calc(var(--safe-t) + 98px);max-width:132px}
+  #topBtns button{width:40px;height:40px;min-width:40px;min-height:40px;font-size:16px}
+  #statusCard{width:172px}
+  .slotBtn{width:44px;height:36px}
+  .ammoCount{font-size:19px}
+}
+@media(max-width:700px) and (orientation:landscape){#activityFeed{display:none}}
+@media(max-height:500px){
+  #minimap{width:72px;height:72px}
+  #statusCard{width:172px;padding:6px 9px}
+  #avatarFace{width:32px;height:32px;flex-basis:32px;font-size:18px}
+  #activityFeed{top:calc(var(--safe-t) + 74px)}
+  #topBtns{top:calc(var(--safe-t) + 98px)}
+  #menuDrawer{top:calc(var(--safe-t) + 144px);max-height:calc(100dvh - 160px);overflow-y:auto}
+}
+@media(orientation:portrait) and (max-width:640px){
+  #statusCard{width:150px}
+  #minimap{width:64px;height:64px}
+  #zoneLabel{width:64px}
+  #topBtns{top:calc(var(--safe-t) + 90px);max-width:132px}
+  #menuDrawer{top:calc(var(--safe-t) + 136px)}
+  #topCenter{top:calc(var(--safe-t) + 138px);max-width:min(70vw,300px)}
+  #activityFeed{display:none}
+  #btnMore{right:calc(var(--safe-r) + 12px);bottom:calc(var(--safe-b) + 246px)}
+  #prompt{bottom:calc(var(--safe-b) + 330px);max-width:80vw}
+  #buildBar{bottom:calc(var(--safe-b) + 330px);max-width:92vw}
+}
+@media(pointer:fine){#btnMore{display:none!important}}
+#hud.editing #weaponWrap{display:flex!important}
