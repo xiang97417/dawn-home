@@ -27,7 +27,14 @@
 <!-- HUD -->
 <div id="hud" class="hidden">
   <div id="statusCard">
-    <div class="gameTitle">🌅 曙光家園</div>
+    <div id="avatarRow">
+      <div id="avatarFace">🧑</div>
+      <div id="avatarMeta">
+        <div id="hudName">云卿</div>
+        <div id="hudLevel">🌅 曙光家園・第 1 天</div>
+      </div>
+      <div id="hudHpNum">100</div>
+    </div>
     <div class="barRow"><span>❤️ 生命</span><div class="bar"><div id="hpFill"></div></div><b id="hpText">100</b></div>
     <div class="barRow"><span>🍗 飽食</span><div class="bar hunger"><div id="hungerFill"></div></div><b id="hungerText">100</b></div>
     <div class="barRow"><span>💧 口渴</span><div class="bar thirst"><div id="thirstFill"></div></div><b id="thirstText">100</b></div>
@@ -40,11 +47,18 @@
     <div id="saveLabel"></div>
   </div>
 
-  <div id="minimapWrap">
+  <div id="topCenter">
     <div id="compass">🧭 北 0°</div>
-    <canvas id="minimap" width="132" height="132"></canvas>
+    <div id="questPill"><span id="questIcon">🎯</span><span id="questText">先蓋一張床，出事能在床上醒來</span></div>
     <div id="clock">☀️ 第 1 天 08:00</div>
   </div>
+
+  <div id="minimapWrap">
+    <canvas id="minimap" width="132" height="132"></canvas>
+    <div id="zoneLabel">🏠 湖邊家園</div>
+  </div>
+
+  <div id="activityFeed" aria-live="polite"></div>
 
   <div id="inventory"></div>
   <div id="weaponSlots" data-control="weapons">
@@ -250,6 +264,7 @@
     <label class="layoutSlider">透明度 <input id="layoutOpacity" type="range" min="0.25" max="1" step="0.05" value="0.92"><b id="layoutOpacityVal">92%</b></label>
     <div class="layoutQuality">畫質
       <button data-quality="auto">自動</button>
+      <button data-quality="ultra">極致</button>
       <button data-quality="high">高</button>
       <button data-quality="medium">中</button>
       <button data-quality="low">低</button>
@@ -258,23 +273,24 @@
       <button id="layoutReset">↩️ 重置此配置</button>
       <button id="layoutDone" class="primary">✅ 完成</button>
     </div>
-    <div class="layoutHint">拖曳畫面上的按鈕和搖桿排位置；編輯時按鈕不會觸發動作。</div>
+    <div id="fpsReadout">FPS --・螢幕刷新率偵測中…</div>
+    <div class="layoutHint">拖曳畫面上的按鈕和搖桿排位置；編輯時按鈕不會觸發動作。支援 90/120Hz 螢幕，不鎖幀。</div>
   </div>
   <div id="topBtns">
     <button id="btnQuality" class="qualityBtn" title="畫質：自動/高/中/低">畫質・自動</button>
-    <button id="btnLayout" title="自訂控制配置">🎛️</button>
-    <button id="btnBackpack" title="背包 (I)">🎒</button>
-    <button id="btnMap" title="大地圖 (M)">🗺️</button>
-    <button id="btnCraft" title="工作台造槍 (C)">🔫</button>
-    <button id="btnWardrobe" title="衣櫃 (G)">👕</button>
-    <button id="btnGarage" title="車庫選車/改裝 (P)">🚙</button>
-    <button id="btnGarden" title="家園菜園 (J)">🌱</button>
-    <button id="btnCam" title="第一/第三人稱視角 (V)">📷</button>
-    <button id="btnNav" title="導航／大地圖 (M)">🧭</button>
-    <button id="btnRepairTop" title="車輛維修 (U)">🔧</button>
-    <button id="btnBody" title="身體狀態 (O)">🧍</button>
-    <button id="btnWeapon" title="切換武器 (7／1·2·3 武器槽)">🏹</button>
-    <button id="btnHelp" title="說明 (H)">？</button>
+    <button id="btnLayout" aria-label="自訂控制配置" title="自訂控制配置">🎛️</button>
+    <button id="btnBackpack" aria-label="背包" title="背包 (I)">🎒</button>
+    <button id="btnMap" aria-label="大地圖" title="大地圖 (M)">🗺️</button>
+    <button id="btnCraft" aria-label="工作台" title="工作台造槍 (C)">🔫</button>
+    <button id="btnWardrobe" aria-label="衣櫃" title="衣櫃 (G)">👕</button>
+    <button id="btnGarage" aria-label="車庫" title="車庫選車/改裝 (P)">🚙</button>
+    <button id="btnGarden" aria-label="菜園" title="家園菜園 (J)">🌱</button>
+    <button id="btnCam" aria-label="視角" title="第一/第三人稱視角 (V)">📷</button>
+    <button id="btnNav" aria-label="導航" title="導航／大地圖 (M)">🧭</button>
+    <button id="btnRepairTop" aria-label="維修" title="車輛維修 (U)">🔧</button>
+    <button id="btnBody" aria-label="身體狀態" title="身體狀態 (O)">🧍</button>
+    <button id="btnWeapon" aria-label="切換武器" title="切換武器 (7／1·2·3 武器槽)">🏹</button>
+    <button id="btnHelp" aria-label="說明" title="說明 (H)">？</button>
   </div>
 </div>
 

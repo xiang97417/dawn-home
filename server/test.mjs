@@ -319,7 +319,7 @@ try {
     body: JSON.stringify({ from: 'playerA1', type: 'action', text: 'x'.repeat(20_000) }) });
   check('oversize body 413', big.status === 413);
   const clamped = await post('HOME417', { from: 'playerA1', name: '云卿', type: 'state', x: 9999, y: 0, z: 0, rot: 0, speed: 999 });
-  const st2 = await b.waitFor((m) => m.type === 'state' && m.x === 290);
+  const st2 = await b.waitFor((m) => m.type === 'state' && m.x === 560);
   check('out-of-range state clamped', clamped.status === 200 && !!st2 && st2.speed === 80);
 
   // boat / plane state + smoke sync

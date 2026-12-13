@@ -112,7 +112,7 @@ const CONTROL_PRESETS = {
     reload:[76,46],build:[30,90],eat:[39,90],place:[48,90],weapons:[50,93]},
 };
 export function cleanQuality(raw) {
-  return ['auto','high','medium','low'].includes(raw) ? raw : 'auto';
+  return ['auto','ultra','high','medium','low'].includes(raw) ? raw : 'auto';
 }
 export function cleanControlLayouts(raw) {
   const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
@@ -215,7 +215,7 @@ export function cleanSave(raw) {
   for (const b of Array.isArray(raw.builds) ? raw.builds.slice(0, 500) : []) {
     const type = b?.type ?? b?.piece;
     if (!BUILD_PIECES.has(type)) continue;
-    const x = clampNum(b.x, -290, 290, null); const z = clampNum(b.z, -290, 290, null);
+    const x = clampNum(b.x, -560, 560, null); const z = clampNum(b.z, -560, 560, null);
     const rot = clampNum(b.rot ?? 0, -7, 7, 0);
     if (x === null || z === null) continue;
     const item = { type, x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3) };
@@ -270,8 +270,8 @@ export function cleanSave(raw) {
     garden: cleanGarden(raw.garden),
     builds,
     pos: {
-      x: +clampNum(raw.pos?.x, -290, 290, 0).toFixed(2),
-      z: +clampNum(raw.pos?.z, -290, 290, 2).toFixed(2),
+      x: +clampNum(raw.pos?.x, -560, 560, 0).toFixed(2),
+      z: +clampNum(raw.pos?.z, -560, 560, 2).toFixed(2),
     },
   };
 }
