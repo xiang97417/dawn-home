@@ -95,10 +95,17 @@ try {
   const token = login.json.token;
   let sv = await api('/api/save', { token });
   check('no cloud save yet', sv.status === 200 && sv.json.save === null);
-  const saveV2 = { version: 3, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
+  const saveV2 = { version: 4, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
     inv: { wood: 30, stone: 9, iron: 7, ammo: 48, fish: 2, meat: 1, grilledFish: 1, stew: 0, berry: 4, hide: 1 },
     hp: 88, hunger: 66, day: 3, time: 14.5, weapon: 'sniper',
     weapons: ['bow', 'pistol', 'sniper', 'bogus-gun'], outfit: 'hanfu', camMode: 'first', fuel: 63,
+    backpackTier: 2, tutorialDone: true,
+    vehicleStorage: {
+      moto: { wood: 9999, bogus: 5, weapon_pistol: 2 }, // 12 slots: wood capped 600
+      car: { fish: 25, weapon_rifle: 1 },
+      truck: { iron: 120, stew: 3, weapon_bow: 1, weapon_sniper: 1 },
+      plane: { wood: 999 },
+    },
     builds: [{ type: 'floor', x: 1.5, z: 3, rot: 0 }, { type: 'wall', x: 1.5, z: 4.5, rot: 0 },
       { type: 'bogus', x: 0, z: 0, rot: 0 }, { type: 'floor', x: 1.5, z: 3, rot: 0 }],
     pos: { x: 5, z: -2 } };
@@ -114,6 +121,18 @@ try {
     && JSON.stringify(sv.json.save.weapons) === JSON.stringify(['bow', 'pistol', 'sniper'])
     && sv.json.save.camMode === 'first' && sv.json.save.fuel === 63,
     JSON.stringify(sv.json.save.weapons));
+  check('cloud save keeps backpack tier/tutorial, vehicle storage validated+capped (moto 12<car 30<truck 80)',
+    sv.json.save.backpackTier === 2 && sv.json.save.tutorialDone === true
+    && sv.json.save.vehicleStorage.moto.wood === 600
+    && !('bogus' in sv.json.save.vehicleStorage.moto)
+    && !('weapon_pistol' in sv.json.save.vehicleStorage.moto)
+    && sv.json.save.vehicleStorage.car.fish === 25
+    && sv.json.save.vehicleStorage.car.weapon_rifle === 1
+    && sv.json.save.vehicleStorage.truck.iron === 120
+    && sv.json.save.vehicleStorage.truck.weapon_sniper === 1
+    && !('weapon_bow' in sv.json.save.vehicleStorage.truck)
+    && !('plane' in sv.json.save.vehicleStorage),
+    JSON.stringify(sv.json.save.vehicleStorage));
   const stale = { ...saveV2, updatedAt: 1_600_000_000_000, inv: { ...saveV2.inv, wood: 1 } };
   sv = await api('/api/save', { method: 'PUT', token, body: { save: stale } });
   check('stale save cannot overwrite newer (conflict + newer returned)',
@@ -165,6 +184,32 @@ try {
   check('A receives B build placement', !!bd && r.json.builds === 3);
   r = await post('HOME417', { from: 'playerB2', name: '莛芸', type: 'build', piece: 'roof', x: 1, z: 2, rot: 0 });
   check('duplicate build deduped', r.json.builds === 3);
+
+  // shared vehicle storage: A seeds, B gets it; B updates, A sees removal
+  await post('HOME417', { from: 'playerA1', name: '云卿', type: 'storage', mode: 'seed',
+    vehicleStorage: { moto: { wood: 20 }, car: { fish: 5 }, truck: { iron: 99999, hack: 3 } } });
+  const stor1 = await b.waitFor((m) => m.type === 'storage' && m.vehicleStorage?.car?.fish === 5);
+  check('B receives shared vehicle storage seed (truck capped 80 slots, junk dropped)',
+    !!stor1 && stor1.vehicleStorage.truck.iron === 4000 && !('hack' in stor1.vehicleStorage.truck),
+    JSON.stringify(stor1?.vehicleStorage));
+  await post('HOME417', { from: 'playerB2', name: '莛芸', type: 'storage', mode: 'update',
+    vehicleStorage: { moto: { wood: 20 }, car: {}, truck: { iron: 4000 } },
+    text: '莛芸 從車上拿了魚 🚙' });
+  const stor2 = await a.waitFor((m) => m.type === 'storage' && m.from === 'playerB2');
+  check('A sees partner take from shared trunk (fish gone)',
+    !!stor2 && !('fish' in (stor2.vehicleStorage.car || {})));
+  // late joiner snapshot carries shared trunk; their solo seed must not overwrite
+  const d = sseClient('HOME417', 'playerD4', '小明');
+  await d.ready;
+  const snapD = await d.waitFor((m) => m.type === 'snapshot');
+  check('late joiner snapshot has shared vehicle storage',
+    snapD?.vehicleStorage?.moto?.wood === 20);
+  await post('HOME417', { from: 'playerD4', name: '小明', type: 'storage', mode: 'seed',
+    vehicleStorage: { car: { wood: 777 } } });
+  const stor3 = await d.waitFor((m) => m.type === 'storage' && m.from === 'server');
+  check('joiner seed does not overwrite shared trunk (server replies real contents)',
+    !!stor3 && stor3.vehicleStorage.moto.wood === 20 && !('wood' in (stor3.vehicleStorage.car || {})));
+  d.close();
 
   // validation
   check('bad room code rejected', (await post('x!', { from: 'playerA1', type: 'hello' })).status === 400);

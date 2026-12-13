@@ -26,7 +26,7 @@ const ZONES = [
 ];
 const BENCHES = [{x:7.5,z:9.5,name:'家園工作台'},{x:146,z:136,name:'小鎮工作台'}];
 const SAVE_KEY = 'dawn-home-save-v1'; // key kept across versions: updates never wipe it
-const SAVE_VERSION = 3;
+const SAVE_VERSION = 4;
 const AUTH_KEY = 'dawn-home-auth-v1';
 
 // ---------- weapons (造槍: materials are deliberately cheap/abundant) ----------
@@ -41,6 +41,58 @@ const WEAPONS = {
 const WEAPON_ORDER = Object.keys(WEAPONS);
 const AMMO_RECIPE = {name:'子彈 ×24', icon:'🧨', cost:{iron:1,stone:1}, gain:24,
   desc:'一鐵一石做 24 發，便宜到不用省'};
+
+// ---------- backpack / vehicle storage ----------
+// Big grid backpack: stackable items occupy ceil(count/stack) slots,
+// each owned weapon 1 slot. Start generous (40 slots); cheap workbench
+// upgrades to 60/80/120. Vehicle trunk slots: 機車 12 < 汽車 30 < 卡車 80.
+const ITEM_DEFS = {
+  wood:{name:'木材',icon:'🪵',cat:'材料',stack:50,desc:'蓋房和製作的基本材料'},
+  stone:{name:'石頭',icon:'🪨',cat:'材料',stack:50,desc:'挖礦取得，蓋房和做子彈都用得到'},
+  iron:{name:'鐵料',icon:'🔩',cat:'材料',stack:50,desc:'挖石頭或撿廢鐵取得，造槍用'},
+  hide:{name:'皮革',icon:'🧶',cat:'材料',stack:20,desc:'打獵取得，做床和大背包用'},
+  ammo:{name:'子彈',icon:'🧨',cat:'材料',stack:100,desc:'槍械彈藥，工作台便宜製作'},
+  fish:{name:'生魚',icon:'🐟',cat:'食物',stack:20,desc:'釣魚取得，煮熟更好吃',food:{hunger:16,hp:-4}},
+  meat:{name:'生肉',icon:'🍖',cat:'食物',stack:20,desc:'打獵取得，煮熟更好吃',food:{hunger:18,hp:-6}},
+  berry:{name:'野莓',icon:'🫐',cat:'食物',stack:20,desc:'酸酸甜甜，可以直接吃',food:{hunger:14}},
+  grilledFish:{name:'烤魚',icon:'🍽️',cat:'食物',stack:20,desc:'香噴噴的熟食',food:{hunger:48}},
+  stew:{name:'燉肉',icon:'🍲',cat:'食物',stack:20,desc:'暖胃又補生命',food:{hunger:70,hp:15}},
+};
+const ITEM_KEYS = Object.keys(ITEM_DEFS);
+const BACKPACK_TIERS = [
+  {name:'大背包',slots:40},
+  {name:'登山大背包',slots:60,cost:{wood:10,hide:2}},
+  {name:'遠征背包',slots:80,cost:{wood:20,iron:5,hide:4}},
+  {name:'家園巨型背包',slots:120,cost:{wood:30,iron:10,hide:6}},
+];
+const VEHICLE_STORAGE_SLOTS = {moto:12,car:30,truck:80};
+const emptyVehicleStorage = () => ({moto:{},car:{},truck:{}});
+function cleanItemCounts(raw){
+  const out={};
+  if(!raw||typeof raw!=='object') return out;
+  for(const k of ITEM_KEYS){
+    const n=Math.floor(Number(raw[k])||0);
+    if(n>0) out[k]=Math.min(n,999999);
+  }
+  for(const w of WEAPON_ORDER){
+    const n=Math.floor(Number(raw['weapon_'+w])||0);
+    if(n>0) out['weapon_'+w]=Math.min(n,99);
+  }
+  return out;
+}
+function cleanVehicleStorage(raw){
+  const out=emptyVehicleStorage();
+  for(const kind of Object.keys(out)) out[kind]=cleanItemCounts(raw?.[kind]);
+  return out;
+}
+function storageSlotsUsed(store){
+  let used=0;
+  for(const [k,n] of Object.entries(store||{})){
+    if(!n) continue;
+    used += k.startsWith('weapon_') ? n : Math.ceil(n/(ITEM_DEFS[k]?.stack||50));
+  }
+  return used;
+}
 
 // ---------- outfits (衣櫃: 西式 / 中式 / 休閒, free, change anytime) ----------
 // shape: dress|robe|skirt|coat|none ; hat: cap|cowboy|helmet|bun|hood|straw|none
@@ -80,6 +132,7 @@ const S = {
   buildMode:false, buildSel:'floor', buildRot:0,
   vehicle:null, fishing:false, muted:false, partnerAI:true,
   camMode:'third', fuel:100, headlights:null, indicator:0,
+  backpackTier:0, vehicleStorage:emptyVehicleStorage(), tutorialDone:false,
 };
 // ---- save data (local always; cloud when logged in) ----
 // Local save is written immediately on every change and is NEVER deleted
@@ -103,6 +156,10 @@ try{
       weapons:Array.isArray(sv.weapons)?sv.weapons.filter(w=>WEAPONS[w]):[],
       outfit:OUTFIT_IDS.has(sv.outfit)?sv.outfit:'tee',
       camMode:sv.camMode==='first'?'first':'third', fuel:sv.fuel??100,
+      backpackTier:Math.max(0,Math.min(BACKPACK_TIERS.length-1,Math.floor(sv.backpackTier)||0)),
+      vehicleStorage:cleanVehicleStorage(sv.vehicleStorage),
+      // Existing players already know the game: don't force tutorial on update.
+      tutorialDone:sv.tutorialDone!==undefined?!!sv.tutorialDone:true,
       builds:sv.builds||[], pos:sv.pos||null };
     if(sv.weapon==='gun'&&!localSave.weapons.includes('rifle')) localSave.weapons.push('rifle');
     if(!localSave.weapons.includes('bow')) localSave.weapons.unshift('bow');
@@ -111,6 +168,8 @@ try{
     S.day=localSave.day; S.time=localSave.time; S.weapon=localSave.weapon;
     S.weapons=localSave.weapons; S.outfit=localSave.outfit;
     S.camMode=localSave.camMode; S.fuel=localSave.fuel;
+    S.backpackTier=localSave.backpackTier; S.vehicleStorage=localSave.vehicleStorage;
+    S.tutorialDone=localSave.tutorialDone;
     if(localSave.name) S.name=localSave.name;
     if(localSave.room) S.room=localSave.room;
     S.savedBuilds=localSave.builds; S.savedPos=localSave.pos;
@@ -120,6 +179,8 @@ function collectSave(updatedAt=Date.now()){
   return { version:SAVE_VERSION, updatedAt, name:S.name, room:S.room,
     inv:{...S.inv}, hp:S.hp, hunger:S.hunger, day:S.day, time:S.time, weapon:S.weapon,
     weapons:[...S.weapons], outfit:S.outfit, camMode:S.camMode, fuel:Math.round(S.fuel),
+    backpackTier:S.backpackTier, vehicleStorage:cleanVehicleStorage(S.vehicleStorage),
+    tutorialDone:!!S.tutorialDone,
     builds:(typeof placed!=='undefined'?placed:[]).map(p=>({type:p.type,
       x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:p.rot})),
     pos:(typeof player!=='undefined'&&player)
@@ -147,7 +208,17 @@ function mergeSaves(a,b){
   for(const k of Object.keys(S.inv)) inv[k]=Math.max(a.inv?.[k]||0,b.inv?.[k]||0);
   const weapons=[...new Set([...(a.weapons||[]),...(b.weapons||[]),'bow'])]
     .filter(w=>WEAPONS[w]);
-  return { ...newest, version:SAVE_VERSION, inv, builds, weapons,
+  const vehicleStorage=emptyVehicleStorage();
+  for(const kind of Object.keys(vehicleStorage)){
+    const keys=new Set([...Object.keys(a.vehicleStorage?.[kind]||{}),
+      ...Object.keys(b.vehicleStorage?.[kind]||{})]);
+    for(const k of keys) vehicleStorage[kind][k]=Math.max(
+      a.vehicleStorage?.[kind]?.[k]||0,b.vehicleStorage?.[kind]?.[k]||0);
+    vehicleStorage[kind]=cleanItemCounts(vehicleStorage[kind]);
+  }
+  return { ...newest, version:SAVE_VERSION, inv, builds, weapons, vehicleStorage,
+    backpackTier:Math.max(a.backpackTier||0,b.backpackTier||0),
+    tutorialDone:!!(a.tutorialDone||b.tutorialDone),
     outfit:OUTFIT_IDS.has(newest.outfit)?newest.outfit:'tee',
     day:Math.max(a.day||1,b.day||1),
     updatedAt:Math.max(a.updatedAt||0,b.updatedAt||0) };
@@ -163,6 +234,9 @@ function applySaveData(sv){
     S.weapons=[...new Set([...(sv.weapons||[]),'bow',S.weapon])].filter(w=>WEAPONS[w]);
     S.outfit=OUTFIT_IDS.has(sv.outfit)?sv.outfit:'tee';
     S.camMode=sv.camMode==='first'?'first':'third'; S.fuel=sv.fuel??100;
+    S.backpackTier=Math.max(0,Math.min(BACKPACK_TIERS.length-1,Math.floor(sv.backpackTier)||0));
+    S.vehicleStorage=cleanVehicleStorage(sv.vehicleStorage);
+    if(sv.tutorialDone!==undefined) S.tutorialDone=!!sv.tutorialDone;
     if(typeof player!=='undefined'&&player){ applyOutfit(player,S.outfit); setHeldWeapon(player,S.weapon); }
     if(sv.name){ S.name=sv.name; const el=$('playerName'); if(el) el.value=sv.name; }
     if(sv.room){ S.room=sv.room; const el=$('roomCode'); if(el) el.value=sv.room; }
@@ -1163,8 +1237,10 @@ function toast(msg,ms=2600){ const t=$('toast'); t.textContent=msg; t.classList.
 function refreshHUD(){
   $('hpFill').style.width=clamp(S.hp,0,100)+'%'; $('hpText').textContent=Math.round(S.hp);
   $('hungerFill').style.width=clamp(S.hunger,0,100)+'%'; $('hungerText').textContent=Math.round(S.hunger);
-  $('inventory').innerHTML=Object.entries(INV_LABELS).map(([k,label])=>
-    `<div class="invItem">${label} <b>${S.inv[k]}</b></div>`).join('');
+  const bagUsed=backpackSlotsUsed(), bagCap=backpackCapacity();
+  $('inventory').innerHTML=`<div class="invItem">🎒 背包 <b>${bagUsed}/${bagCap}</b>（I）</div>`
+    +['wood','stone','iron','ammo'].map(k=>
+      `<div class="invItem">${INV_LABELS[k]} <b>${S.inv[k]}</b></div>`).join('');
   const w=WEAPONS[S.weapon];
   $('weaponLabel').textContent=`${w.icon} ${w.name}${w.ammo?`・子彈 ${S.inv.ammo}`:''}（7 切換・C 造槍）`;
   const bw=$('btnWeapon'); if(bw) bw.textContent=w.icon;
@@ -1188,6 +1264,290 @@ function toggleBuild(force){
   refreshGhost();
   if(S.buildMode) toast('🔨 建造模式：選建材，移到想要的位置放置（R 旋轉）');
 }
+// ---------- 背包 / 車輛儲物 ----------
+let bagTab='全部', bagSelected=null; // {source:'bag'|'vehicle',kind:'item'|'weapon'|'outfit',id}
+const backpackCapacity=()=>BACKPACK_TIERS[S.backpackTier].slots;
+function backpackSlotsUsed(){
+  let used=S.weapons.length; // each carried weapon takes one slot
+  for(const k of ITEM_KEYS) if(S.inv[k]>0) used+=Math.ceil(S.inv[k]/ITEM_DEFS[k].stack);
+  return used;
+}
+const backpackFreeSlots=()=>Math.max(0,backpackCapacity()-backpackSlotsUsed());
+function maxAddToBackpack(item){
+  const stack=ITEM_DEFS[item]?.stack; if(!stack) return 0;
+  const cur=S.inv[item]||0;
+  const remainder=cur===0?0:(stack-(cur%stack))%stack;
+  return remainder+backpackFreeSlots()*stack;
+}
+const canAddToBackpack=(item,n)=>maxAddToBackpack(item)>=n;
+function vehicleStorageCapacity(kind){ return VEHICLE_STORAGE_SLOTS[kind]||0; }
+function maxAddToVehicle(kind,key){
+  const store=S.vehicleStorage[kind]||{};
+  const free=Math.max(0,vehicleStorageCapacity(kind)-storageSlotsUsed(store));
+  if(key.startsWith('weapon_')) return free;
+  const stack=ITEM_DEFS[key]?.stack; if(!stack) return 0;
+  const cur=store[key]||0;
+  const remainder=cur===0?0:(stack-(cur%stack))%stack;
+  return remainder+free*stack;
+}
+function nearestVehicleForStorage(){
+  if(S.vehicle) return S.vehicle;
+  let best=null,bd=4.8;
+  for(const v of vehicles){ const d=dist2D(player.position,v.group.position);
+    if(d<bd){ bd=d; best=v; } }
+  return best;
+}
+function backpackFullHint(){
+  const v=nearestVehicleForStorage();
+  return v?`🎒 背包滿了！按 T 把東西搬到${v.name}上放（${vehicleStorageCapacity(v.kind)} 格）`
+    :'🎒 背包滿了！走到機車／汽車／卡車旁按 T 搬上車，或按 C 在工作台升級大背包';
+}
+function addToBackpack(item,n){
+  const added=Math.max(0,Math.min(n,maxAddToBackpack(item)));
+  if(added>0) S.inv[item]+=added;
+  return added;
+}
+function transferToVehicle(kind,key,requested){
+  const store=S.vehicleStorage[kind]; if(!store) return 0;
+  let available=0;
+  if(key.startsWith('weapon_')){
+    const id=key.slice(7);
+    available=(id!=='bow'&&id!==S.weapon&&S.weapons.includes(id))?1:0;
+  } else available=S.inv[key]||0;
+  const moved=Math.max(0,Math.min(requested,available,maxAddToVehicle(kind,key)));
+  if(moved<=0){
+    toast(available<=0?'這個不能搬上車（使用中的武器先換下來）'
+      :`🚙 車上空間滿了（${vehicleStorageCapacity(kind)} 格），卡車空間最大`);
+    return 0;
+  }
+  if(key.startsWith('weapon_')) S.weapons=S.weapons.filter(w=>w!==key.slice(7));
+  else S.inv[key]-=moved;
+  store[key]=(store[key]||0)+moved;
+  afterStorageChange(`🚙 已搬 ${moved} 個到車上`);
+  return moved;
+}
+function transferFromVehicle(kind,key,requested){
+  const store=S.vehicleStorage[kind]; if(!store) return 0;
+  const available=store[key]||0;
+  let room=0;
+  if(key.startsWith('weapon_')){
+    const id=key.slice(7);
+    room=(!S.weapons.includes(id)&&backpackFreeSlots()>=1)?1:0;
+    if(S.weapons.includes(id)){ toast('🎒 背包裡已經有這把武器了'); return 0; }
+  } else room=maxAddToBackpack(key);
+  const moved=Math.max(0,Math.min(requested,available,room));
+  if(moved<=0){ toast(backpackFullHint()); return 0; }
+  store[key]-=moved; if(store[key]<=0) delete store[key];
+  if(key.startsWith('weapon_')) S.weapons.push(key.slice(7));
+  else S.inv[key]+=moved;
+  afterStorageChange(`🎒 已從車上拿回 ${moved} 個`);
+  return moved;
+}
+function afterStorageChange(msg){
+  if(msg) toast(msg,1800);
+  beep(620,.1,'triangle',.06);
+  refreshHUD(); backpackRender(); save(true);
+  netSend({type:'storage',mode:'update',vehicleStorage:cleanVehicleStorage(S.vehicleStorage),
+    text:`${S.name} 整理車上儲物 🚙`});
+}
+function bagEntries(){
+  const entries=[];
+  for(const k of ITEM_KEYS){
+    let left=S.inv[k]||0;
+    while(left>0){ const n=Math.min(left,ITEM_DEFS[k].stack);
+      entries.push({source:'bag',kind:'item',id:k,count:n,total:S.inv[k],
+        name:ITEM_DEFS[k].name,icon:ITEM_DEFS[k].icon,cat:ITEM_DEFS[k].cat});
+      left-=n; }
+  }
+  for(const id of S.weapons) entries.push({source:'bag',kind:'weapon',id,count:1,total:1,
+    name:WEAPONS[id].name,icon:WEAPONS[id].icon,cat:'武器',equipped:S.weapon===id});
+  return entries;
+}
+function vehicleEntries(kind){
+  const entries=[];
+  for(const [key,total] of Object.entries(S.vehicleStorage[kind]||{})){
+    if(key.startsWith('weapon_')){
+      const id=key.slice(7);
+      for(let i=0;i<total;i++) entries.push({source:'vehicle',kind:'weapon',id,count:1,total,
+        name:WEAPONS[id].name,icon:WEAPONS[id].icon,cat:'武器'});
+    } else {
+      let left=total;
+      while(left>0){ const n=Math.min(left,ITEM_DEFS[key].stack);
+        entries.push({source:'vehicle',kind:'item',id:key,count:n,total,
+          name:ITEM_DEFS[key].name,icon:ITEM_DEFS[key].icon,cat:ITEM_DEFS[key].cat});
+        left-=n; }
+    }
+  }
+  return entries;
+}
+function slotHtml(e,i){
+  const sel=bagSelected&&bagSelected.source===e.source&&bagSelected.kind===e.kind&&bagSelected.id===e.id;
+  return `<button class="bagSlot ${sel?'sel':''}" data-bag-source="${e.source}" data-bag-kind="${e.kind}" data-bag-id="${e.id}" title="${e.name}">
+    ${e.equipped?'<span class="bagTag">使用中</span>':''}
+    <span class="bagIcon">${e.icon}</span>${e.name}
+    <span class="bagCount">${e.count>1?'×'+e.count:''}</span></button>`;
+}
+function backpackRender(){
+  const panel=$('backpackPanel'); if(!panel||panel.classList.contains('hidden')) return;
+  const used=backpackSlotsUsed(), cap=backpackCapacity();
+  $('backpackCap').innerHTML=`<span>🎒 ${BACKPACK_TIERS[S.backpackTier].name} <b>${used} / ${cap} 格</b></span>
+    <span>${used>=cap?'⚠️ 滿了：靠近車輛按 T 搬上車':'材料自動堆疊，武器各佔 1 格'}</span>`;
+  const fill=$('backpackCapFill');
+  fill.style.width=Math.min(100,used/cap*100)+'%';
+  fill.className=used>=cap?'full':'';
+  const tabs=['全部','材料','食物','武器','衣服'];
+  $('backpackTabs').innerHTML=tabs.map(t=>
+    `<button class="bagTab ${bagTab===t?'sel':''}" data-bag-tab="${t}">${t}</button>`).join('');
+  document.querySelectorAll('[data-bag-tab]').forEach(b=>b.onclick=()=>{
+    bagTab=b.dataset.bagTab; backpackRender(); });
+  let html='';
+  if(bagTab==='衣服'){
+    html=OUTFITS.map(o=>slotHtml({source:'bag',kind:'outfit',id:o.id,count:1,
+      name:o.name,icon:o.icon,cat:o.cat,equipped:S.outfit===o.id})).join('');
+  } else {
+    const entries=bagEntries().filter(e=>bagTab==='全部'||e.cat===bagTab);
+    html=entries.map(slotHtml).join('');
+    if(bagTab==='全部'){
+      const empty=Math.max(0,cap-used);
+      html+=Array.from({length:empty},()=>'<div class="bagSlot empty"><span class="bagIcon">·</span>空格</div>').join('');
+    } else if(!entries.length) html='<div class="storageHint">這類物品目前是空的，去收集看看吧。</div>';
+  }
+  $('backpackGrid').innerHTML=html;
+  // vehicle storage section
+  const v=nearestVehicleForStorage();
+  const box=$('vehicleStorageBox');
+  if(v){
+    const vUsed=storageSlotsUsed(S.vehicleStorage[v.kind]);
+    const vCap=vehicleStorageCapacity(v.kind);
+    const entries=vehicleEntries(v.kind);
+    box.innerHTML=`<h4>${v.icon} ${v.name}儲物空間</h4>
+      <div id="vehicleCap"><b>${vUsed} / ${vCap} 格</b>（機車 12 ＜ 汽車 30 ＜ 卡車 80）・同房間夥伴可共用</div>
+      <div class="capBar"><div style="width:${Math.min(100,vUsed/vCap*100)}%" class="${vUsed>=vCap?'full':''}"></div></div>
+      <div id="vehicleGrid">${entries.map(slotHtml).join('')
+        +Array.from({length:Math.max(0,vCap-vUsed)},()=>'<div class="bagSlot empty"><span class="bagIcon">·</span>空格</div>').join('')}</div>`;
+  } else {
+    box.innerHTML=`<h4>🚙 車輛儲物</h4><div class="storageHint">背包滿了不用丟東西：走到機車（12 格）、汽車（30 格）或卡車（80 格）旁邊，再開背包就能把物品搬上車放。</div>`;
+  }
+  document.querySelectorAll('[data-bag-id]').forEach(b=>b.onclick=()=>{
+    bagSelected={source:b.dataset.bagSource,kind:b.dataset.bagKind,id:b.dataset.bagId};
+    backpackRender();
+  });
+  backpackDetailRender(v);
+}
+function backpackDetailRender(vehicle){
+  const el=$('backpackDetail');
+  if(!bagSelected){ el.innerHTML='點一個格子，可以使用、吃、裝備、丟棄，或搬到車上／從車上拿回。'; return; }
+  const {source,kind,id}=bagSelected;
+  const v=vehicle||nearestVehicleForStorage();
+  let title='',desc='',actions='';
+  if(kind==='item'){
+    const d=ITEM_DEFS[id];
+    const total=source==='bag'?(S.inv[id]||0):(v?(S.vehicleStorage[v.kind][id]||0):0);
+    if(total<=0){ bagSelected=null; el.innerHTML='這個物品已經不在這裡了。'; return; }
+    title=`${d.icon} ${d.name} × ${total}`;
+    desc=d.desc+(d.food?'・可以吃':'');
+    if(source==='bag'&&d.food) actions+=`<button class="bagAction" data-bag-act="eat">🍽️ 吃掉 1 個</button>`;
+    if(source==='bag'&&v) actions+=`
+      <button class="bagAction" data-bag-act="toVehicle1">🚙 搬 1 上車</button>
+      <button class="bagAction" data-bag-act="toVehicle10">搬 10 上車</button>
+      <button class="bagAction" data-bag-act="toVehicleAll">全部搬上車</button>`;
+    if(source==='vehicle'&&v) actions+=`
+      <button class="bagAction" data-bag-act="fromVehicle1">🎒 拿 1 回背包</button>
+      <button class="bagAction" data-bag-act="fromVehicle10">拿 10 回背包</button>
+      <button class="bagAction" data-bag-act="fromVehicleAll">全部拿回</button>`;
+    if(source==='bag') actions+=`
+      <button class="bagAction danger" data-bag-act="discard1">丟棄 1</button>
+      <button class="bagAction danger" data-bag-act="discardAll">全部丟棄</button>`;
+  } else if(kind==='weapon'){
+    const w=WEAPONS[id];
+    title=`${w.icon} ${w.name}${source==='bag'&&S.weapon===id?'（使用中）':''}`;
+    desc=`${w.desc}・威力 ${w.dmg}・射程 ${w.range}m${w.ammo?'・使用子彈':''}`;
+    if(source==='bag'){
+      if(S.weapon!==id) actions+=`<button class="bagAction" data-bag-act="equipWeapon">裝備</button>`;
+      if(v&&id!=='bow'&&S.weapon!==id) actions+=`<button class="bagAction" data-bag-act="toVehicle1">🚙 放到車上</button>`;
+      if(id!=='bow'&&S.weapon!==id) actions+=`<button class="bagAction danger" data-bag-act="discardWeapon">丟棄武器</button>`;
+    } else if(v) actions+=`<button class="bagAction" data-bag-act="fromVehicle1">🎒 拿回背包</button>`;
+  } else if(kind==='outfit'){
+    const o=outfitById(id);
+    title=`${o.icon} ${o.name}（${o.cat}）${S.outfit===id?'・穿著中':''}`;
+    desc='衣櫃收藏，不佔背包格子，隨時可以換上。';
+    if(S.outfit!==id) actions+=`<button class="bagAction" data-bag-act="equipOutfit">👕 換上這套</button>`;
+  }
+  el.innerHTML=`<b>${title}</b><small>${desc}</small><div class="bagActions">${actions}</div>`;
+  el.querySelectorAll('[data-bag-act]').forEach(b=>b.onclick=()=>{
+    const act=b.dataset.bagAct;
+    if(act==='eat') eatItem(id);
+    else if(act==='equipWeapon') equipWeapon(id);
+    else if(act==='equipOutfit'){
+      S.outfit=id; applyOutfit(player,id); save(true);
+      toast(`👕 換上${outfitById(id).icon} ${outfitById(id).name}`);
+      netSend({type:'action',text:`${S.name} 換上${outfitById(id).name} ${outfitById(id).icon}`});
+    }
+    else if(act.startsWith('toVehicle')&&v){
+      const n=act==='toVehicle1'?1:act==='toVehicle10'?10:999999;
+      transferToVehicle(v.kind,kind==='weapon'?'weapon_'+id:id,n);
+    }
+    else if(act.startsWith('fromVehicle')&&v){
+      const n=act==='fromVehicle1'?1:act==='fromVehicle10'?10:999999;
+      transferFromVehicle(v.kind,kind==='weapon'?'weapon_'+id:id,n);
+    }
+    else if(act==='discard1'||act==='discardAll'){
+      const n=act==='discard1'?1:S.inv[id];
+      S.inv[id]-=n; toast(`🗑️ 丟棄 ${ITEM_DEFS[id].name} × ${n}`); save(true);
+    }
+    else if(act==='discardWeapon'){
+      S.weapons=S.weapons.filter(w=>w!==id); bagSelected=null;
+      toast(`🗑️ 丟棄 ${WEAPONS[id].name}`); save(true);
+    }
+    refreshHUD(); backpackRender();
+  });
+}
+function openBackpack(){
+  $('backpackPanel').classList.remove('hidden');
+  backpackRender();
+}
+function toggleBackpack(){
+  const p=$('backpackPanel');
+  if(p.classList.contains('hidden')) openBackpack(); else p.classList.add('hidden');
+}
+function openVehicleStorage(){
+  const v=nearestVehicleForStorage();
+  openBackpack();
+  if(v) toast(`${v.icon} ${v.name}儲物 ${storageSlotsUsed(S.vehicleStorage[v.kind])}/${vehicleStorageCapacity(v.kind)} 格：點背包物品搬上車，點車上物品拿回`);
+  else toast('🚙 先走到機車、汽車或卡車旁邊，再按 T 搬東西上車',3400);
+}
+// ---------- 新手教學（短，6 步，可跳過） ----------
+const TUTORIAL_STEPS=[
+  {icon:'🧭',title:'移動和鏡頭',text:'電腦用 WASD 移動、拖曳畫面轉鏡頭；手機用左邊搖桿，拖曳右半畫面看四周。按 M 可以看大地圖。'},
+  {icon:'🪓',title:'收集和互動',text:'靠近樹、石頭、廢鐵、湖邊或營火，按 E（手機按「互動」）就能砍樹、挖礦、釣魚和煮飯。'},
+  {icon:'🎒',title:'背包和製作',text:'按 I 開大背包，東西會自動堆疊。按 C 開工作台，可以造槍、做子彈，也能便宜升級更大的背包。'},
+  {icon:'🏠',title:'蓋自己的家',text:'按 B 進建造模式，選地板、牆壁、屋頂等建材，移到想要的位置放置。材料不夠就先去收集。'},
+  {icon:'🚗',title:'開車兜風',text:'靠近機車、汽車或卡車按 E 上車，WASD 駕駛。按 V 切換第一／第三人稱，第一人稱有歐卡式駕駛艙。'},
+  {icon:'🚙',title:'背包滿了搬上車',text:'背包滿了不用丟：走到車旁按 T，把東西搬到車上。機車 12 格、汽車 30 格、卡車 80 格，夥伴也能共用。'},
+];
+let tutorialIndex=0;
+function tutorialRender(){
+  const step=TUTORIAL_STEPS[tutorialIndex];
+  $('tutorialStep').textContent=`🎓 新手教學 ${tutorialIndex+1} / ${TUTORIAL_STEPS.length}`;
+  $('tutorialTitle').textContent=`${step.icon} ${step.title}`;
+  $('tutorialText').textContent=step.text;
+  $('tutorialNext').textContent=tutorialIndex===TUTORIAL_STEPS.length-1?'開始玩 ▶':'下一步 ▶';
+}
+function startTutorial(){
+  tutorialIndex=0;
+  $('tutorialPanel').classList.remove('hidden');
+  tutorialRender();
+}
+function finishTutorial(skipped=false){
+  $('tutorialPanel').classList.add('hidden');
+  S.tutorialDone=true; save(true);
+  toast(skipped?'🎓 已跳過教學，之後在「？」說明裡可以重看':'🎓 教學完成，開始過日子吧！');
+}
+$('tutorialNext').onclick=()=>{
+  if(tutorialIndex>=TUTORIAL_STEPS.length-1) finishTutorial(false);
+  else { tutorialIndex++; tutorialRender(); }
+};
+$('tutorialSkip').onclick=()=>finishTutorial(true);
 // ---------- 工作台造槍 ----------
 function equipWeapon(id,announce=true){
   if(!WEAPONS[id]||!S.weapons.includes(id)) return;
@@ -1199,6 +1559,16 @@ function cycleWeapon(){
   const next=owned[(owned.indexOf(S.weapon)+1)%owned.length];
   equipWeapon(next);
 }
+function backpackUpgradeHtml(){
+  const next=BACKPACK_TIERS[S.backpackTier+1];
+  if(!next) return `<div class="craftRow"><div>🎒 <b>${BACKPACK_TIERS[S.backpackTier].name}</b>
+    <small>已經是最大背包，共 ${backpackCapacity()} 格</small></div>
+    <button class="craftBtn owned" disabled>已最大</button></div>`;
+  return `<div class="craftRow"><div>🎒 <b>升級${next.name}</b>
+    <small>背包 ${backpackCapacity()} 格 → ${next.slots} 格，材料便宜</small>
+    <small>材料：${costText(next.cost)}</small></div>
+    <button class="craftBtn" id="craftBackpack" ${canAfford(next.cost)?'':'disabled'}>製作升級</button></div>`;
+}
 function craftRender(){
   const rows=WEAPON_ORDER.filter(id=>WEAPONS[id].cost).map(id=>{
     const w=WEAPONS[id], owned=S.weapons.includes(id);
@@ -1207,17 +1577,19 @@ function craftRender(){
       <small>材料：${costText(w.cost)}</small></div>
       ${owned
         ? `<button class="craftBtn owned" data-equip="${id}">${S.weapon===id?'使用中':'裝備'}</button>`
-        : `<button class="craftBtn" data-craft="${id}" ${canAfford(w.cost)?'':'disabled'}>製作</button>`}
+        : `<button class="craftBtn" data-craft="${id}" ${canAfford(w.cost)&&backpackFreeSlots()>=1?'':'disabled'}>製作</button>`}
       </div>`;
   }).join('');
   $('craftList').innerHTML=rows+`<div class="craftRow"><div>${AMMO_RECIPE.icon} <b>${AMMO_RECIPE.name}</b>
     <small>${AMMO_RECIPE.desc}・目前子彈 ${S.inv.ammo} 發</small>
     <small>材料：${costText(AMMO_RECIPE.cost)}</small></div>
-    <button class="craftBtn" id="craftAmmo" ${canAfford(AMMO_RECIPE.cost)?'':'disabled'}>製作</button></div>
-    <p class="panelNote">目前材料：🪵 ${S.inv.wood}　🪨 ${S.inv.stone}　🔩 ${S.inv.iron}（挖石頭、撿小鎮廢鐵都拿得到鐵料）</p>`;
+    <button class="craftBtn" id="craftAmmo" ${canAfford(AMMO_RECIPE.cost)&&canAddToBackpack('ammo',AMMO_RECIPE.gain)?'':'disabled'}>製作</button></div>`
+    +backpackUpgradeHtml()
+    +`<p class="panelNote">🎒 背包 ${backpackSlotsUsed()}/${backpackCapacity()} 格・目前材料：🪵 ${S.inv.wood}　🪨 ${S.inv.stone}　🔩 ${S.inv.iron}（挖石頭、撿小鎮廢鐵都拿得到鐵料）</p>`;
   document.querySelectorAll('[data-craft]').forEach(b=>b.onclick=()=>{
     const id=b.dataset.craft,w=WEAPONS[id];
     if(S.weapons.includes(id)||!canAfford(w.cost)) return;
+    if(backpackFreeSlots()<1){ toast(backpackFullHint()); return; }
     payCost(w.cost); S.weapons.push(id); equipWeapon(id,false);
     beep(880,.2,'triangle',.09); toast(`🔫 做好了 ${w.icon} ${w.name}！按 F 射擊、7 切換`);
     netSend({type:'action',text:`${S.name} 造了一把${w.name} ${w.icon}`});
@@ -1226,9 +1598,20 @@ function craftRender(){
   document.querySelectorAll('[data-equip]').forEach(b=>b.onclick=()=>{ equipWeapon(b.dataset.equip); craftRender(); });
   $('craftAmmo').onclick=()=>{
     if(!canAfford(AMMO_RECIPE.cost)) return;
+    if(!canAddToBackpack('ammo',AMMO_RECIPE.gain)){ toast(backpackFullHint()); return; }
     payCost(AMMO_RECIPE.cost); S.inv.ammo+=AMMO_RECIPE.gain;
     beep(760,.14,'triangle',.08); toast(`🧨 子彈 +${AMMO_RECIPE.gain}（共 ${S.inv.ammo} 發）`);
     refreshHUD(); craftRender(); save();
+  };
+  const bpBtn=$('craftBackpack');
+  if(bpBtn) bpBtn.onclick=()=>{
+    const next=BACKPACK_TIERS[S.backpackTier+1];
+    if(!next||!canAfford(next.cost)) return;
+    payCost(next.cost); S.backpackTier++;
+    beep(880,.2,'triangle',.09);
+    toast(`🎒 升級成${next.name}！背包變成 ${next.slots} 格`);
+    netSend({type:'action',text:`${S.name} 升級了${next.name} 🎒`});
+    refreshHUD(); craftRender(); save(true);
   };
 }
 function openCraft(){ craftRender(); $('craftPanel').classList.remove('hidden'); }
@@ -1261,7 +1644,10 @@ function cookRender(){
      <button class="cookBtn" data-cook="${i}" ${canAfford(r.need)?'':'disabled'}>烹飪</button></div>`).join('');
   document.querySelectorAll('[data-cook]').forEach(b=>b.onclick=()=>{
     const r=RECIPES[+b.dataset.cook]; if(!canAfford(r.need)) return;
-    payCost(r.need); S.inv[r.id]++; beep(880,.15,'triangle',.08);
+    // Ingredients leave the bag first, so check the dish fits afterwards.
+    const before={...S.inv}; payCost(r.need);
+    if(!canAddToBackpack(r.id,1)){ S.inv=before; toast(backpackFullHint()); return; }
+    S.inv[r.id]++; beep(880,.15,'triangle',.08);
     toast(`🔥 做好了 ${r.name}！按 Q 吃掉`); refreshHUD(); cookRender(); save();
     netSend({type:'action',text:`${S.name} 煮了${r.name}`});
   });
@@ -1279,6 +1665,8 @@ addEventListener('keydown',e=>{
   if(k==='b') toggleBuild();
   if(k==='r'&&S.buildMode) S.buildRot+=Math.PI/4;
   if(k==='7') cycleWeapon();
+  if(k==='i'||k==='tab'){ toggleBackpack(); e.preventDefault(); }
+  if(k==='t') openVehicleStorage();
   if(k==='m') toggleMap();
   if(k==='c') $('craftPanel').classList.contains('hidden')?openCraft():$('craftPanel').classList.add('hidden');
   if(k==='g') $('wardrobePanel').classList.contains('hidden')?openWardrobe():$('wardrobePanel').classList.add('hidden');
@@ -1326,7 +1714,9 @@ $('btnBuild').onclick=()=>toggleBuild();
 $('btnEat').onclick=()=>eat();
 $('btnPlace').onclick=()=>placePiece();
 $('btnHelp').onclick=()=>$('helpPanel').classList.toggle('hidden');
+$('btnBackpack').onclick=()=>toggleBackpack();
 $('btnMap').onclick=()=>toggleMap();
+$('replayTutorialBtn').onclick=()=>{ $('helpPanel').classList.add('hidden'); startTutorial(); };
 $('btnCraft').onclick=()=>openCraft();
 $('btnWardrobe').onclick=()=>openWardrobe();
 $('btnWeapon').onclick=()=>cycleWeapon();
@@ -1346,15 +1736,31 @@ for(const [id,key] of [['btnGas','gas'],['btnBrake','brake'],['btnSteerL','left'
 $('btnHorn').onclick=()=>horn();
 
 // ---------- actions ----------
-function gain(item,n,msg){ S.inv[item]+=n; refreshHUD(); save(); if(msg) toast(msg); }
-function eat(){
-  if(S.inv.stew>0){ S.inv.stew--; S.hunger=clamp(S.hunger+70,0,100); S.hp=clamp(S.hp+15,0,100); toast('🍲 燉肉真香，整個人都暖了'); }
-  else if(S.inv.grilledFish>0){ S.inv.grilledFish--; S.hunger=clamp(S.hunger+48,0,100); toast('🍽️ 烤魚外酥內嫩'); }
-  else if(S.inv.berry>0){ S.inv.berry--; S.hunger=clamp(S.hunger+14,0,100); toast('🫐 野莓酸酸甜甜'); }
-  else if(S.inv.fish>0){ S.inv.fish--; S.hunger=clamp(S.hunger+16,0,100); S.hp=clamp(S.hp-4,0,100); toast('🤢 生魚…還是煮熟比較好'); }
-  else if(S.inv.meat>0){ S.inv.meat--; S.hunger=clamp(S.hunger+18,0,100); S.hp=clamp(S.hp-6,0,100); toast('🤢 生肉下肚，肚子怪怪的'); }
-  else { toast('🎒 沒東西可吃，去釣魚打獵吧'); return; }
+function gain(item,n,msg){
+  const added=addToBackpack(item,n);
+  refreshHUD(); save();
+  if(added<n){
+    toast(added>0?`🎒 背包快滿了，只放得下 ${ITEM_DEFS[item].name} × ${added}。${backpackFullHint()}`
+      :backpackFullHint(),4200);
+  } else if(msg) toast(msg);
+  return added;
+}
+function eatItem(item){
+  const food=ITEM_DEFS[item]?.food;
+  if(!food||S.inv[item]<=0) return false;
+  S.inv[item]--;
+  S.hunger=clamp(S.hunger+(food.hunger||0),0,100);
+  S.hp=clamp(S.hp+(food.hp||0),0,100);
+  const msgs={stew:'🍲 燉肉真香，整個人都暖了',grilledFish:'🍽️ 烤魚外酥內嫩',
+    berry:'🫐 野莓酸酸甜甜',fish:'🤢 生魚…還是煮熟比較好',meat:'🤢 生肉下肚，肚子怪怪的'};
+  toast(msgs[item]||`🍽️ 吃了${ITEM_DEFS[item].name}`);
   beep(520,.12,'triangle',.07); refreshHUD(); save();
+  return true;
+}
+function eat(){
+  for(const item of ['stew','grilledFish','berry','fish','meat'])
+    if(eatItem(item)) return;
+  toast('🎒 沒東西可吃，去釣魚打獵吧');
 }
 function nearestInteract(){
   const p=player.position;
@@ -1545,6 +1951,11 @@ function handleNetMessage(m){
     (m.players||[]).forEach(p=>handleNetMessage({type:'state',...p}));
     let added=0; (m.builds||[]).forEach(b=>{ if(addRemoteBuild(b)) added++; });
     if(added) toast(`🏠 同步了房間裡的 ${added} 個建築`,3200);
+    if(m.vehicleStorage){
+      S.vehicleStorage=cleanVehicleStorage(m.vehicleStorage);
+      refreshHUD(); backpackRender(); save(true);
+      toast('🚙 已同步房間共用的車上儲物',3200);
+    }
   }
   else if(m.type==='join'){ ensureRemote(m); toast(`💚 ${m.name||'隊友'} 加入房間 ${S.room}`,3400);
     netSend({type:'state',x:+player.position.x.toFixed(2),y:+player.position.y.toFixed(2),
@@ -1561,6 +1972,13 @@ function handleNetMessage(m){
   else if(m.type==='build'){ if(addRemoteBuild(m)) toast('💬 '+(m.text||`${m.name||'隊友'} 蓋了東西`),3200); }
   else if(m.type==='builds'){ let n=0; (m.builds||[]).forEach(b=>{ if(addRemoteBuild(b)) n++; });
     if(n) toast(`🏠 ${m.name||'隊友'} 的房子同步過來了（${n} 個建築）`,3400); }
+  else if(m.type==='storage'){
+    // Shared vehicle trunk: room state is authoritative, adopt as-is so
+    // items a partner took out really disappear from the trunk here too.
+    S.vehicleStorage=cleanVehicleStorage(m.vehicleStorage);
+    refreshHUD(); backpackRender(); save(true);
+    if(m.text) toast('💬 '+m.text,2600);
+  }
   else if(m.type==='action') toast('💬 '+m.text,3200);
   else if(m.type==='hello') netSend({type:'action',text:`${S.name} 也在房間裡 👋`});
 }
@@ -1569,12 +1987,16 @@ function seedBuilds(){
   netSend({type:'builds',builds:placed.slice(0,200).map(p=>({piece:p.type,
     x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:+(p.rot||0).toFixed(3)}))});
 }
+function seedVehicleStorage(){
+  netSend({type:'storage',mode:'seed',
+    vehicleStorage:cleanVehicleStorage(S.vehicleStorage)});
+}
 function setupBroadcast(){
   try{
     netOnline=false;
     net=new BroadcastChannel('dawn-home-'+S.room);
     net.onmessage=e=>handleNetMessage(e.data);
-    netSend({type:'hello'}); seedBuilds();
+    netSend({type:'hello'}); seedBuilds(); seedVehicleStorage();
   }catch(e){ /* no transport: solo + AI partner */ }
 }
 function setupNet(){
@@ -1585,7 +2007,7 @@ function setupNet(){
   let errors=0, opened=false;
   const es=new EventSource(`${netBase()}/events?playerId=${myId}&name=${encodeURIComponent(S.name)}`);
   net=es;
-  es.onopen=()=>{ opened=true; errors=0; netSend({type:'hello'}); seedBuilds(); };
+  es.onopen=()=>{ opened=true; errors=0; netSend({type:'hello'}); seedBuilds(); seedVehicleStorage(); };
   es.onmessage=e=>{ try{ handleNetMessage(JSON.parse(e.data)); }catch(err){} };
   es.onerror=()=>{
     errors++;
@@ -2194,9 +2616,10 @@ $('startBtn').onclick=()=>{
   S.started=true;
   setupNet(); refreshHUD(); drawMinimap();
   camYaw=player.rotation.y+Math.PI;
-  toast(`🌅 歡迎來到曙光家園，${S.name}！按 M 看大地圖、C 造槍、G 換衣服、上車按 V 第一人稱`,4600);
+  toast(`🌅 歡迎來到曙光家園，${S.name}！按 I 開背包、M 看大地圖、C 製作、上車按 V 第一人稱`,4600);
+  if(!S.tutorialDone) startTutorial();
   beep(660,.15,'triangle',.07); setTimeout(()=>beep(880,.18,'triangle',.07),160);
 };
-window.__dawnHome={S,player,partner,vehicles,animals,placed,interact,shoot,eat,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY};
+window.__dawnHome={S,player,partner,vehicles,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS};
 refreshHUD();
 loop();

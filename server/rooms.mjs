@@ -10,7 +10,7 @@
 const ROOM_CODE = /^[A-Za-z0-9_-]{3,16}$/;
 const PLAYER_ID = /^[A-Za-z0-9_-]{4,32}$/;
 const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp']);
-const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'leave']);
+const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'storage', 'leave']);
 const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const WORLD_LIM = 290; // 大地圖 radius 258 + margin
@@ -18,6 +18,9 @@ const MAX_ROOMS = 200;
 const MAX_PLAYERS = 8;
 const MAX_BUILDS = 500;
 const MAX_BODY = 16_384;
+const ITEM_STACKS = { wood:50, stone:50, iron:50, hide:20, ammo:100,
+  fish:20, meat:20, berry:20, grilledFish:20, stew:20 };
+const VEHICLE_STORAGE_SLOTS = { moto:12, car:30, truck:80 }; // 機車 < 汽車 < 卡車
 const ROOM_IDLE_MS = 10 * 60_000;
 const PLAYER_STALE_MS = 60_000;
 
@@ -38,6 +41,33 @@ function cleanBuild(b) {
 }
 const buildKey = (b) => `${b.piece}|${b.x}|${b.z}|${b.rot}`;
 
+// Shared vehicle trunk storage, validated + slot-capped per vehicle.
+function cleanVehicleStorage(raw) {
+  const out = { moto: {}, car: {}, truck: {} };
+  for (const kind of Object.keys(out)) {
+    const src = raw?.[kind];
+    if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
+    const cap = VEHICLE_STORAGE_SLOTS[kind];
+    let used = 0;
+    for (const [k, stack] of Object.entries(ITEM_STACKS)) {
+      let n = Math.floor(clampNum(src[k], 0, 999_999) ?? 0);
+      if (!n) continue;
+      n = Math.min(n, Math.max(0, (cap - used) * stack));
+      if (!n) continue;
+      out[kind][k] = n;
+      used += Math.ceil(n / stack);
+    }
+    for (const w of WEAPON_IDS) {
+      if (w === 'bow') continue;
+      const key = 'weapon_' + w;
+      const n = Math.min(Math.floor(clampNum(src[key], 0, 99) ?? 0),
+        Math.max(0, cap - used));
+      if (n > 0) { out[kind][key] = n; used += n; }
+    }
+  }
+  return out;
+}
+
 export function createRooms({ now = () => Date.now() } = {}) {
   const rooms = new Map(); // code -> {players:Map, builds:[], buildKeys:Set, clients:Set, lastActive}
 
@@ -45,7 +75,7 @@ export function createRooms({ now = () => Date.now() } = {}) {
     let room = rooms.get(code);
     if (!room && create) {
       if (rooms.size >= MAX_ROOMS) return null;
-      room = { players: new Map(), builds: [], buildKeys: new Set(), clients: new Set(), lastActive: now() };
+      room = { players: new Map(), builds: [], buildKeys: new Set(), clients: new Set(), lastActive: now(), vehicleStorage: null };
       rooms.set(code, room);
     }
     return room ?? null;
@@ -66,6 +96,7 @@ export function createRooms({ now = () => Date.now() } = {}) {
         .filter((p) => p.id !== forId)
         .map((p) => ({ from: p.id, name: p.name, x: p.x, y: p.y, z: p.z, rot: p.rot, speed: p.speed, outfit: p.outfit, weapon: p.weapon })),
       builds: room.builds,
+      vehicleStorage: room.vehicleStorage,
     };
   }
 
@@ -195,7 +226,20 @@ export function createRooms({ now = () => Date.now() } = {}) {
     player.hits.push(t);
     if (player.hits.length > 300) { sendJson(res, 429, { error: 'too many requests' }); return true; }
 
-    if (type === 'leave') {
+    if (type === 'storage') {
+      const incoming = cleanVehicleStorage(body.vehicleStorage);
+      if (body.mode === 'seed' && room.vehicleStorage) {
+        // Room trunk already shared: tell the joiner the real contents
+        // instead of letting their solo stash overwrite the shared one.
+        broadcast(room, { type: 'storage', from: 'server', name: '系統',
+          vehicleStorage: room.vehicleStorage });
+      } else {
+        room.vehicleStorage = incoming;
+        broadcast(room, { type: 'storage', from, name,
+          vehicleStorage: room.vehicleStorage,
+          text: cleanText(body.text, 120) }, from);
+      }
+    } else if (type === 'leave') {
       room.players.delete(from);
       broadcast(room, { type: 'leave', from, name }, from);
     } else if (type === 'state') {

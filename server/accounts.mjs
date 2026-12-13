@@ -25,9 +25,12 @@ const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table'
 const INV_KEYS = ['wood', 'stone', 'iron', 'ammo', 'fish', 'meat', 'grilledFish', 'stew', 'berry', 'hide'];
 const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
+const ITEM_STACKS = { wood:50, stone:50, iron:50, hide:20, ammo:100,
+  fish:20, meat:20, berry:20, grilledFish:20, stew:20 };
+const VEHICLE_STORAGE_SLOTS = { moto:12, car:30, truck:80 };
 const MAX_BODY = 262_144; // saves with 500 builds fit comfortably
 const SESSION_TTL_MS = 180 * 24 * 3600_000; // stay logged in ~6 months
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 const clampNum = (v, lo, hi, dflt) => {
   const n = Number(v);
@@ -36,6 +39,38 @@ const clampNum = (v, lo, hi, dflt) => {
 const cleanText = (v, max) => String(v ?? '')
   .replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+
+function cleanItemCounts(raw, slotCap) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  let used = 0;
+  // Deterministic order; anything beyond the vehicle's slot capacity is
+  // dropped, so a tampered client cannot stash infinite items.
+  for (const k of INV_KEYS) {
+    let n = Math.floor(clampNum(raw[k], 0, 999_999, 0));
+    if (!n) continue;
+    const stack = ITEM_STACKS[k];
+    const maxBySlots = Math.max(0, (slotCap - used) * stack);
+    n = Math.min(n, maxBySlots);
+    if (!n) continue;
+    out[k] = n;
+    used += Math.ceil(n / stack);
+  }
+  for (const w of WEAPON_IDS) {
+    if (w === 'bow') continue;
+    const key = 'weapon_' + w;
+    const n = Math.min(Math.floor(clampNum(raw[key], 0, 99, 0)),
+      Math.max(0, slotCap - used));
+    if (n > 0) { out[key] = n; used += n; }
+  }
+  return out;
+}
+export function cleanVehicleStorage(raw) {
+  const out = { moto: {}, car: {}, truck: {} };
+  for (const kind of Object.keys(out))
+    out[kind] = cleanItemCounts(raw?.[kind], VEHICLE_STORAGE_SLOTS[kind]);
+  return out;
+}
 
 // Validate + normalise a client save. Returns null when unusable.
 export function cleanSave(raw) {
@@ -76,6 +111,9 @@ export function cleanSave(raw) {
     outfit: OUTFIT_IDS.has(raw.outfit) ? raw.outfit : 'tee',
     camMode: raw.camMode === 'first' ? 'first' : 'third',
     fuel: clampNum(raw.fuel, 0, 100, 100),
+    backpackTier: Math.floor(clampNum(raw.backpackTier, 0, 3, 0)),
+    vehicleStorage: cleanVehicleStorage(raw.vehicleStorage),
+    tutorialDone: !!raw.tutorialDone,
     builds,
     pos: {
       x: +clampNum(raw.pos?.x, -290, 290, 0).toFixed(2),

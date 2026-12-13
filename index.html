@@ -68,9 +68,30 @@
     <button class="wideBtn" data-close="mapPanel">關閉（M）</button>
   </div>
 
+  <div id="backpackPanel" class="panel backpackPanel hidden">
+    <h3>🎒 背包</h3>
+    <div id="backpackCap"></div>
+    <div class="capBar"><div id="backpackCapFill"></div></div>
+    <div id="backpackTabs"></div>
+    <div id="backpackGrid"></div>
+    <div id="backpackDetail"></div>
+    <div id="vehicleStorageBox"></div>
+    <button class="wideBtn" data-close="backpackPanel">關閉（I）</button>
+  </div>
+
+  <div id="tutorialPanel" class="hidden">
+    <div id="tutorialStep"></div>
+    <div id="tutorialTitle"></div>
+    <div id="tutorialText"></div>
+    <div class="tutorialBtns">
+      <button id="tutorialSkip">跳過教學</button>
+      <button id="tutorialNext">下一步 ▶</button>
+    </div>
+  </div>
+
   <div id="craftPanel" class="panel widePanel hidden">
     <h3>🔫 工作台・造槍</h3>
-    <p class="panelNote">材料很好拿：砍樹得木材、挖石頭和撿廢鐵得鐵料，數量都很少。子彈也便宜。</p>
+    <p class="panelNote">材料很好拿：砍樹得木材、挖石頭和撿廢鐵得鐵料，數量都很少。子彈和大背包升級也便宜。</p>
     <div id="craftList"></div>
     <button class="wideBtn" data-close="craftPanel">關閉</button>
   </div>
@@ -103,13 +124,15 @@
       <p><b>拖曳畫面</b> 轉動鏡頭　<b>滾輪</b> 縮放</p>
       <p><b>E</b> 互動（上車／釣魚／烹飪／砍樹挖礦）</p>
       <p><b>F</b> 射擊　<b>7</b> 切換武器　<b>Q</b> 吃東西</p>
-      <p><b>M</b> 大地圖　<b>C</b> 工作台造槍　<b>G</b> 衣櫃換衣服</p>
+      <p><b>I</b> 背包　<b>T</b> 車輛儲物（靠近車輛）　<b>M</b> 大地圖　<b>C</b> 工作台製作　<b>G</b> 衣櫃換衣服</p>
+      <p>背包滿了就走到機車／汽車／卡車旁按 T，把東西搬上車：機車空間最小、汽車中等、卡車最大。雙人同房間可共用車上儲物。</p>
       <p><b>V</b> 第一/第三人稱駕駛視角（歐卡式駕駛艙）　<b>L</b> 車燈　<b>Z/X</b> 方向燈　<b>F</b>（駕駛中）喇叭</p>
       <p><b>B</b> 建造模式　<b>1–8</b> 選建材　<b>R</b> 旋轉　<b>滑鼠點擊／放置鍵</b> 放置</p>
       <p><b>H</b> 說明　<b>N</b> 靜音</p>
       <p>手機：左搖桿移動，右側按鈕互動／射擊，拖曳右半畫面轉鏡頭。</p>
       <p>大地圖有湖泊、森林、花海草原、丘陵、小鎮遺跡和第二個湖，道路都連通，開車騎車去兜風吧。雙人輸入相同房間代碼即可一起玩，衣服和武器也會同步。</p>
     </div>
+    <button class="wideBtn" id="replayTutorialBtn">🎓 重看新手教學</button>
     <button class="wideBtn" data-close="helpPanel">關閉</button>
   </div>
 
@@ -123,6 +146,7 @@
     <button id="btnPlace" class="hidden">放置</button>
   </div>
   <div id="topBtns">
+    <button id="btnBackpack" title="背包 (I)">🎒</button>
     <button id="btnMap" title="大地圖 (M)">🗺️</button>
     <button id="btnCraft" title="工作台造槍 (C)">🔫</button>
     <button id="btnWardrobe" title="衣櫃 (G)">👕</button>
