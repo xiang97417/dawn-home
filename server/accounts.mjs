@@ -1,0 +1,377 @@
+// 《曙光家園》 accounts + cloud save (standalone service, own data).
+//   POST /api/auth/register {username,password,displayName?} -> {token,user}
+//   POST /api/auth/login    {username,password}              -> {token,user}
+//   POST /api/auth/logout   (Bearer)                          -> {ok}
+//   GET  /api/save          (Bearer) -> {save,revision,updatedAt} | {save:null}
+//   PUT  /api/save          (Bearer) {save:{version,updatedAt,...}}
+//        newest-wins: an older updatedAt never overwrites a newer cloud
+//        save; the response then carries the newer save (conflict:true)
+//        so the client can merge instead of losing progress.
+// Passwords: scrypt + per-user salt. Session tokens: random, only the
+// SHA-256 hash is stored. Storage: Postgres when DATABASE_URL is set
+// (tables dawn_home_users / dawn_home_saves / dawn_home_sessions),
+// otherwise a JSON file (DAWN_HOME_DATA_FILE, default server/data.json)
+// so local dev / tests work with zero setup. `pg` is imported lazily so
+// file mode needs no dependency installed.
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const scryptAsync = promisify(scrypt);
+const USERNAME_RE = /^[\p{L}\p{N}_-]{3,24}$/u;
+const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp']);
+const INV_KEYS = ['wood', 'stone', 'fish', 'meat', 'grilledFish', 'stew', 'berry', 'hide'];
+const MAX_BODY = 262_144; // saves with 500 builds fit comfortably
+const SESSION_TTL_MS = 180 * 24 * 3600_000; // stay logged in ~6 months
+export const SAVE_VERSION = 2;
+
+const clampNum = (v, lo, hi, dflt) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt;
+};
+const cleanText = (v, max) => String(v ?? '')
+  .replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+
+// Validate + normalise a client save. Returns null when unusable.
+export function cleanSave(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const version = Math.floor(clampNum(raw.version, 1, 999, 0));
+  if (!version) return null;
+  const inv = {};
+  for (const k of INV_KEYS) inv[k] = Math.floor(clampNum(raw.inv?.[k], 0, 999_999, 0));
+  const builds = [];
+  const seen = new Set();
+  for (const b of Array.isArray(raw.builds) ? raw.builds.slice(0, 500) : []) {
+    const type = b?.type ?? b?.piece;
+    if (!BUILD_PIECES.has(type)) continue;
+    const x = clampNum(b.x, -130, 130, null); const z = clampNum(b.z, -130, 130, null);
+    const rot = clampNum(b.rot ?? 0, -7, 7, 0);
+    if (x === null || z === null) continue;
+    const item = { type, x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3) };
+    const key = `${type}|${item.x}|${item.z}|${item.rot}`;
+    if (seen.has(key)) continue;
+    seen.add(key); builds.push(item);
+  }
+  return {
+    version,
+    updatedAt: Math.floor(clampNum(raw.updatedAt, 0, 4_102_444_800_000, 0)),
+    name: cleanText(raw.name, 24),
+    room: cleanText(raw.room, 16).toUpperCase(),
+    inv,
+    hp: clampNum(raw.hp, 0, 100, 100),
+    hunger: clampNum(raw.hunger, 0, 100, 100),
+    day: Math.floor(clampNum(raw.day, 1, 999_999, 1)),
+    time: clampNum(raw.time, 0, 24, 8),
+    weapon: raw.weapon === 'gun' ? 'gun' : 'bow',
+    builds,
+    pos: {
+      x: +clampNum(raw.pos?.x, -130, 130, 0).toFixed(2),
+      z: +clampNum(raw.pos?.z, -130, 130, 2).toFixed(2),
+    },
+  };
+}
+
+async function hashPassword(password) {
+  const salt = randomBytes(16).toString('hex');
+  const hash = (await scryptAsync(password, salt, 64)).toString('hex');
+  return { salt, hash };
+}
+async function verifyPassword(password, salt, expectedHex) {
+  const hash = await scryptAsync(password, salt, 64);
+  const expected = Buffer.from(expectedHex, 'hex');
+  return expected.length === hash.length && timingSafeEqual(hash, expected);
+}
+
+// ---- storage backends -------------------------------------------------
+function fileStore(file) {
+  let data = null;
+  let queue = Promise.resolve();
+  async function load() {
+    if (data) return data;
+    try { data = JSON.parse(await readFile(file, 'utf8')); }
+    catch { data = { users: {}, saves: {}, sessions: {} }; }
+    data.users ??= {}; data.saves ??= {}; data.sessions ??= {};
+    return data;
+  }
+  function persist() {
+    // Serialised atomic writes: tmp file + rename, never a torn file.
+    queue = queue.then(async () => {
+      await mkdir(dirname(file), { recursive: true });
+      const tmp = `${file}.tmp-${process.pid}`;
+      await writeFile(tmp, JSON.stringify(data));
+      await rename(tmp, file);
+    });
+    return queue;
+  }
+  return {
+    mode: 'file',
+    async getUser(lower) { return (await load()).users[lower] ?? null; },
+    async createUser(user) {
+      const d = await load();
+      if (d.users[user.usernameLower]) return false;
+      d.users[user.usernameLower] = user;
+      await persist();
+      return true;
+    },
+    async createSession(tokenHash, session) {
+      const d = await load();
+      d.sessions[tokenHash] = session;
+      await persist();
+    },
+    async getSession(tokenHash) { return (await load()).sessions[tokenHash] ?? null; },
+    async deleteSession(tokenHash) {
+      const d = await load();
+      delete d.sessions[tokenHash];
+      await persist();
+    },
+    async getSave(userId) { return (await load()).saves[userId] ?? null; },
+    async putSave(userId, record) {
+      const d = await load();
+      d.saves[userId] = record;
+      await persist();
+    },
+    async close() { await queue; },
+  };
+}
+
+async function pgStore(connectionString) {
+  const { default: pg } = await import('pg');
+  const pool = new pg.Pool({
+    connectionString,
+    max: 4,
+    ssl: /localhost|127\.0\.0\.1/.test(connectionString) ? undefined : { rejectUnauthorized: false },
+  });
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS dawn_home_users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      username_lower TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL DEFAULT '',
+      password_salt TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at BIGINT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS dawn_home_saves (
+      user_id TEXT PRIMARY KEY REFERENCES dawn_home_users(id) ON DELETE CASCADE,
+      save JSONB NOT NULL,
+      prev_save JSONB,
+      revision BIGINT NOT NULL DEFAULT 1,
+      updated_at BIGINT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS dawn_home_sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES dawn_home_users(id) ON DELETE CASCADE,
+      created_at BIGINT NOT NULL,
+      expires_at BIGINT NOT NULL
+    );`);
+  const rowToUser = (r) => r && ({
+    id: r.id, username: r.username, usernameLower: r.username_lower,
+    displayName: r.display_name, salt: r.password_salt, hash: r.password_hash,
+    createdAt: Number(r.created_at),
+  });
+  return {
+    mode: 'postgres',
+    async getUser(lower) {
+      const { rows } = await pool.query('SELECT * FROM dawn_home_users WHERE username_lower=$1', [lower]);
+      return rowToUser(rows[0]);
+    },
+    async createUser(user) {
+      const { rowCount } = await pool.query(
+        `INSERT INTO dawn_home_users (id,username,username_lower,display_name,password_salt,password_hash,created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (username_lower) DO NOTHING`,
+        [user.id, user.username, user.usernameLower, user.displayName, user.salt, user.hash, user.createdAt]);
+      return rowCount > 0;
+    },
+    async createSession(tokenHash, s) {
+      await pool.query(
+        'INSERT INTO dawn_home_sessions (token_hash,user_id,created_at,expires_at) VALUES ($1,$2,$3,$4)',
+        [tokenHash, s.userId, s.createdAt, s.expiresAt]);
+    },
+    async getSession(tokenHash) {
+      const { rows } = await pool.query(
+        'SELECT * FROM dawn_home_sessions WHERE token_hash=$1', [tokenHash]);
+      const r = rows[0];
+      return r && { userId: r.user_id, createdAt: Number(r.created_at), expiresAt: Number(r.expires_at) };
+    },
+    async deleteSession(tokenHash) {
+      await pool.query('DELETE FROM dawn_home_sessions WHERE token_hash=$1', [tokenHash]);
+    },
+    async getSave(userId) {
+      const { rows } = await pool.query('SELECT * FROM dawn_home_saves WHERE user_id=$1', [userId]);
+      const r = rows[0];
+      return r && { save: r.save, prevSave: r.prev_save, revision: Number(r.revision), updatedAt: Number(r.updated_at) };
+    },
+    async putSave(userId, record) {
+      await pool.query(
+        `INSERT INTO dawn_home_saves (user_id,save,prev_save,revision,updated_at) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (user_id) DO UPDATE SET save=EXCLUDED.save, prev_save=EXCLUDED.prev_save,
+           revision=EXCLUDED.revision, updated_at=EXCLUDED.updated_at`,
+        [userId, JSON.stringify(record.save), record.prevSave ? JSON.stringify(record.prevSave) : null,
+          record.revision, record.updatedAt]);
+    },
+    async close() { await pool.end(); },
+  };
+}
+
+// ---- accounts API ------------------------------------------------------
+export function createAccounts({ store, dataFile, databaseUrl, now = () => Date.now() } = {}) {
+  let storePromise = null;
+  const attempts = new Map(); // ip|username -> [timestamps] (auth rate limit)
+  function getStore() {
+    if (!storePromise) {
+      storePromise = (async () => {
+        if (store) return store;
+        const url = databaseUrl ?? process.env.DATABASE_URL;
+        if (url) return pgStore(url);
+        const file = dataFile ?? process.env.DAWN_HOME_DATA_FILE
+          ?? resolve(dirname(fileURLToPath(import.meta.url)), 'data.json');
+        return fileStore(file);
+      })();
+    }
+    return storePromise;
+  }
+
+  function sendJson(res, status, obj) {
+    if (res.writableEnded) return;
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  }
+  async function readBody(req) {
+    let size = 0; const chunks = [];
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_BODY) return { error: 413 };
+      chunks.push(chunk);
+    }
+    try { return { body: JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') }; }
+    catch { return { error: 400 }; }
+  }
+  function rateLimited(key) {
+    const t = now();
+    const list = (attempts.get(key) ?? []).filter((ts) => t - ts < 10 * 60_000);
+    list.push(t);
+    attempts.set(key, list);
+    return list.length > 20;
+  }
+  const publicUser = (u) => ({ id: u.id, username: u.username, displayName: u.displayName || u.username });
+
+  async function issueToken(db, user) {
+    const token = randomBytes(32).toString('base64url');
+    await db.createSession(sha256(token), {
+      userId: user.id, createdAt: now(), expiresAt: now() + SESSION_TTL_MS,
+    });
+    return token;
+  }
+  async function authUser(db, req) {
+    const m = /^Bearer\s+(.+)$/.exec(req.headers.authorization ?? '');
+    if (!m) return null;
+    const session = await db.getSession(sha256(m[1].trim()));
+    if (!session || session.expiresAt < now()) return null;
+    return { id: session.userId }; // saves are keyed by userId
+  }
+
+  // Returns true when handled.
+  async function handle(req, res, url) {
+    const route = url.pathname;
+    if (!route.startsWith('/api/auth/') && route !== '/api/save') return false;
+    const db = await getStore();
+
+    if (route === '/api/auth/register' || route === '/api/auth/login') {
+      if (req.method !== 'POST') { sendJson(res, 405, { error: 'method not allowed' }); return true; }
+      const { body, error } = await readBody(req);
+      if (error) { sendJson(res, error, { error: error === 413 ? 'body too large' : 'invalid JSON' }); return true; }
+      const username = cleanText(body.username, 24);
+      const password = String(body.password ?? '');
+      if (!USERNAME_RE.test(username)) {
+        sendJson(res, 400, { error: '帳號需 3–24 個字（中英文、數字、_、-）' }); return true;
+      }
+      if (password.length < 6 || password.length > 128) {
+        sendJson(res, 400, { error: '密碼至少 6 個字' }); return true;
+      }
+      const ip = req.socket?.remoteAddress ?? 'unknown';
+      if (rateLimited(`${ip}|${username.toLowerCase()}`)) {
+        sendJson(res, 429, { error: '嘗試太多次，請稍後再試' }); return true;
+      }
+      const lower = username.toLowerCase();
+      if (route === '/api/auth/register') {
+        const { salt, hash } = await hashPassword(password);
+        const user = {
+          id: randomBytes(12).toString('base64url'),
+          username, usernameLower: lower,
+          displayName: cleanText(body.displayName, 24) || username,
+          salt, hash, createdAt: now(),
+        };
+        if (!(await db.createUser(user))) {
+          sendJson(res, 409, { error: '這個帳號已經有人用了' }); return true;
+        }
+        sendJson(res, 201, { ok: true, token: await issueToken(db, user), user: publicUser(user) });
+        return true;
+      }
+      const user = await db.getUser(lower);
+      // Verify against a dummy hash too, so unknown users take similar time.
+      const ok = user
+        ? await verifyPassword(password, user.salt, user.hash)
+        : await verifyPassword(password, '0'.repeat(32), '0'.repeat(128)).then(() => false);
+      if (!ok) { sendJson(res, 401, { error: '帳號或密碼不對' }); return true; }
+      sendJson(res, 200, { ok: true, token: await issueToken(db, user), user: publicUser(user) });
+      return true;
+    }
+
+    if (route === '/api/auth/logout') {
+      if (req.method !== 'POST') { sendJson(res, 405, { error: 'method not allowed' }); return true; }
+      const m = /^Bearer\s+(.+)$/.exec(req.headers.authorization ?? '');
+      if (m) await db.deleteSession(sha256(m[1].trim()));
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+
+    if (route === '/api/save') {
+      const user = await authUser(db, req);
+      if (!user) { sendJson(res, 401, { error: '請先登入' }); return true; }
+      if (req.method === 'GET') {
+        const record = await db.getSave(user.id);
+        sendJson(res, 200, record
+          ? { ok: true, save: record.save, revision: record.revision, updatedAt: record.updatedAt }
+          : { ok: true, save: null, revision: 0, updatedAt: 0 });
+        return true;
+      }
+      if (req.method === 'PUT' || req.method === 'POST') {
+        const { body, error } = await readBody(req);
+        if (error) { sendJson(res, error, { error: error === 413 ? '存檔太大' : 'invalid JSON' }); return true; }
+        const save = cleanSave(body.save ?? body);
+        if (!save) { sendJson(res, 400, { error: '存檔格式不對' }); return true; }
+        const existing = await db.getSave(user.id);
+        // Newest-wins: never let a stale device overwrite newer progress.
+        if (existing && existing.updatedAt > save.updatedAt) {
+          sendJson(res, 200, {
+            ok: true, conflict: true, save: existing.save,
+            revision: existing.revision, updatedAt: existing.updatedAt,
+          });
+          return true;
+        }
+        const record = {
+          save,
+          prevSave: existing?.save ?? null, // one-step rollback safety net
+          revision: (existing?.revision ?? 0) + 1,
+          updatedAt: save.updatedAt,
+        };
+        await db.putSave(user.id, record);
+        sendJson(res, 200, { ok: true, revision: record.revision, updatedAt: record.updatedAt });
+        return true;
+      }
+      sendJson(res, 405, { error: 'method not allowed' });
+      return true;
+    }
+    sendJson(res, 404, { error: 'route not found' });
+    return true;
+  }
+
+  return {
+    handle,
+    async mode() { return (await getStore()).mode; },
+    async close() { if (storePromise) await (await storePromise).close(); },
+  };
+}

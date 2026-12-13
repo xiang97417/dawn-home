@@ -1,4 +1,7 @@
 // Two-client co-op simulation against the standalone server (ephemeral port).
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createApp } from './server.mjs';
 
 let failures = 0;
@@ -8,7 +11,8 @@ const check = (name, ok, extra = '') => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const { server, shutdown } = createApp();
+const dataFile = join(mkdtempSync(join(tmpdir(), 'dawn-home-')), 'data.json');
+const { server, shutdown } = createApp({ accounts: { dataFile, databaseUrl: '' } });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -60,6 +64,71 @@ try {
   check('GET /config.js', (await fetch(`${base}/config.js`)).ok);
   check('server code not served', (await fetch(`${base}/server/server.mjs`)).status === 404);
   check('health', (await (await fetch(`${base}/health`)).json()).ok === true);
+
+
+  // ---- accounts + cloud save ----
+  const api = async (path, { method = 'GET', token, body } = {}) => {
+    const res = await fetch(`${base}${path}`, { method,
+      headers: { 'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, json: await res.json().catch(() => ({})) };
+  };
+  check('save requires login', (await api('/api/save')).status === 401);
+  check('register validates username',
+    (await api('/api/auth/register', { method: 'POST', body: { username: 'x!', password: 'secret1' } })).status === 400);
+  check('register validates password',
+    (await api('/api/auth/register', { method: 'POST', body: { username: 'yunqing', password: '123' } })).status === 400);
+  const reg = await api('/api/auth/register', { method: 'POST',
+    body: { username: 'YunQing', password: 'secret1', displayName: '云卿' } });
+  check('register ok + token', reg.status === 201 && !!reg.json.token
+    && reg.json.user.displayName === '云卿', JSON.stringify(reg.json.user));
+  check('duplicate register 409',
+    (await api('/api/auth/register', { method: 'POST', body: { username: 'yunqing', password: 'secret2' } })).status === 409);
+  check('login wrong password 401',
+    (await api('/api/auth/login', { method: 'POST', body: { username: 'yunqing', password: 'wrong-pass' } })).status === 401);
+  check('login unknown user 401',
+    (await api('/api/auth/login', { method: 'POST', body: { username: 'nobody1', password: 'secret1' } })).status === 401);
+  const login = await api('/api/auth/login', { method: 'POST',
+    body: { username: 'yunqing', password: 'secret1' } });
+  check('login ok (case-insensitive username)', login.status === 200 && !!login.json.token);
+  const token = login.json.token;
+  let sv = await api('/api/save', { token });
+  check('no cloud save yet', sv.status === 200 && sv.json.save === null);
+  const saveV2 = { version: 2, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
+    inv: { wood: 30, stone: 9, fish: 2, meat: 1, grilledFish: 1, stew: 0, berry: 4, hide: 1 },
+    hp: 88, hunger: 66, day: 3, time: 14.5, weapon: 'gun',
+    builds: [{ type: 'floor', x: 1.5, z: 3, rot: 0 }, { type: 'wall', x: 1.5, z: 4.5, rot: 0 },
+      { type: 'bogus', x: 0, z: 0, rot: 0 }, { type: 'floor', x: 1.5, z: 3, rot: 0 }],
+    pos: { x: 5, z: -2 } };
+  sv = await api('/api/save', { method: 'PUT', token, body: { save: saveV2 } });
+  check('cloud save PUT revision 1', sv.status === 200 && sv.json.revision === 1, JSON.stringify(sv.json));
+  sv = await api('/api/save', { token });
+  check('cloud save GET roundtrip (invalid/dup builds cleaned)',
+    sv.json.save?.builds.length === 2 && sv.json.save.inv.wood === 30
+    && sv.json.save.name === '云卿' && sv.json.save.day === 3);
+  const stale = { ...saveV2, updatedAt: 1_600_000_000_000, inv: { ...saveV2.inv, wood: 1 } };
+  sv = await api('/api/save', { method: 'PUT', token, body: { save: stale } });
+  check('stale save cannot overwrite newer (conflict + newer returned)',
+    sv.json.conflict === true && sv.json.save.inv.wood === 30 && sv.json.revision === 1);
+  const newer = { ...saveV2, updatedAt: 1_700_000_100_000, inv: { ...saveV2.inv, wood: 41 } };
+  sv = await api('/api/save', { method: 'PUT', token, body: { save: newer } });
+  check('newer save wins revision 2', sv.json.revision === 2 && !sv.json.conflict);
+  check('bad save rejected',
+    (await api('/api/save', { method: 'PUT', token, body: { save: { nope: true } } })).status === 400);
+  check('bad token rejected', (await api('/api/save', { token: 'not-a-token' })).status === 401);
+  // second account is isolated
+  const reg2 = await api('/api/auth/register', { method: 'POST',
+    body: { username: 'tingyun', password: 'secret9', displayName: '莛芸' } });
+  sv = await api('/api/save', { token: reg2.json.token });
+  check('other account has own (empty) save', sv.json.save === null);
+  // logout invalidates token but cloud save survives for next login
+  check('logout ok', (await api('/api/auth/logout', { method: 'POST', token, body: {} })).status === 200);
+  check('token dead after logout', (await api('/api/save', { token })).status === 401);
+  const relogin = await api('/api/auth/login', { method: 'POST',
+    body: { username: 'yunqing', password: 'secret1' } });
+  sv = await api('/api/save', { token: relogin.json.token });
+  check('save survives logout + relogin', sv.json.save?.inv.wood === 41 && sv.json.revision === 2);
 
   // A joins, seeds a house; B joins later and gets snapshot
   const a = sseClient('HOME417', 'playerA1', '云卿');

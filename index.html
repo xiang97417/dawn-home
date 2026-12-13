@@ -32,6 +32,7 @@
     <div class="barRow"><span>🍗 飽食</span><div class="bar hunger"><div id="hungerFill"></div></div><b id="hungerText">100</b></div>
     <div id="clock">☀️ 第 1 天 08:00</div>
     <div id="roomLabel"></div>
+    <div id="saveLabel"></div>
   </div>
 
   <canvas id="minimap" width="132" height="132"></canvas>
@@ -95,7 +96,20 @@
     <label>房間代碼（兩人輸入一樣）<input id="roomCode" value="HOME417" maxlength="16"></label>
     <label class="check"><input type="checkbox" id="partnerToggle" checked> 顯示陪玩夥伴（AI）</label>
     <button id="startBtn">進入家園 ▶</button>
-    <p class="note">電腦 WASD＋滑鼠，手機搖桿＋觸控。進度自動存在這台裝置。</p>
+    <div id="accountBox">
+      <div id="accountStatus">☁️ 登入帳號，進度存雲端：換手機、更新 App、下線都不會消失。</div>
+      <div id="accountForm">
+        <label>帳號<input id="accountUser" maxlength="24" autocomplete="username" placeholder="3–24 個字"></label>
+        <label>密碼<input id="accountPass" type="password" maxlength="128" autocomplete="current-password" placeholder="至少 6 個字"></label>
+        <div class="accountBtns">
+          <button id="loginBtn" type="button">登入</button>
+          <button id="registerBtn" type="button">註冊新帳號</button>
+        </div>
+      </div>
+      <button id="logoutBtn" type="button" class="hidden">登出（進度已存雲端）</button>
+      <div id="accountMsg"></div>
+    </div>
+    <p class="note">電腦 WASD＋滑鼠，手機搖桿＋觸控。不登入也能玩（訪客），進度只存在這台裝置。</p>
   </div>
 </div>
 

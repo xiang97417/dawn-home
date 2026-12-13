@@ -4,6 +4,11 @@ services:
     name: dawn-home
     runtime: node
     plan: free
-    buildCommand: "true"
+    buildCommand: npm install --omit=dev
     startCommand: node server/server.mjs
     healthCheckPath: /health
+    envVars:
+      # 雲端存檔資料庫（Supabase/Render Postgres 連接字串）；不設則存伺服器檔案，
+      # 免費方案重啟會遺失，所以正式環境請務必設定。
+      - key: DATABASE_URL
+        sync: false

@@ -13,7 +13,9 @@ const rand = (a,b)=>a+Math.random()*(b-a);
 const dist2D = (a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const WORLD_R = 108;
 const LAKE = {x:42,z:30,r:21};
-const SAVE_KEY = 'dawn-home-save-v1';
+const SAVE_KEY = 'dawn-home-save-v1'; // key kept across versions: updates never wipe it
+const SAVE_VERSION = 2;
+const AUTH_KEY = 'dawn-home-auth-v1';
 
 // ---------- state ----------
 const S = {
@@ -23,16 +25,83 @@ const S = {
   weapon:'bow', buildMode:false, buildSel:'floor', buildRot:0,
   vehicle:null, fishing:false, muted:false, partnerAI:true,
 };
+// ---- save data (local always; cloud when logged in) ----
+// Local save is written immediately on every change and is NEVER deleted
+// by logout/offline/update. Cloud save mirrors it per account; on login
+// the newest wins and houses/inventory are merged (union/max) so progress
+// from two devices can never erase each other.
+let localSave = null;      // last known save object (local or merged)
+let suppressSave = false;  // while applying a save / restoring at boot
+let cloudDirty = false, cloudTimer = null, lastCloudUpload = 0, cloudSyncing = false;
+let auth = null;
+try{ auth = JSON.parse(localStorage.getItem(AUTH_KEY)||'null'); }catch(e){ auth = null; }
+if(auth && !auth.token) auth = null;
 try{
   const sv = JSON.parse(localStorage.getItem(SAVE_KEY)||'null');
-  if(sv){ Object.assign(S.inv, sv.inv||{}); S.hp=sv.hp??100; S.hunger=sv.hunger??100; S.day=sv.day||1; S.savedBuilds=sv.builds||[]; S.savedPos=sv.pos||null; }
+  if(sv){
+    // v1 saves had no version/updatedAt: migrate in place, keep everything.
+    localSave = { version:SAVE_VERSION, updatedAt:sv.updatedAt||0, name:sv.name||'',
+      room:sv.room||'', inv:sv.inv||{}, hp:sv.hp??100, hunger:sv.hunger??100,
+      day:sv.day||1, time:sv.time??8, weapon:sv.weapon||'bow',
+      builds:sv.builds||[], pos:sv.pos||null };
+    Object.assign(S.inv, localSave.inv); S.hp=localSave.hp; S.hunger=localSave.hunger;
+    S.day=localSave.day; S.time=localSave.time; S.weapon=localSave.weapon;
+    if(localSave.name) S.name=localSave.name;
+    if(localSave.room) S.room=localSave.room;
+    S.savedBuilds=localSave.builds; S.savedPos=localSave.pos;
+  }
 }catch(e){ S.savedBuilds=[]; }
-function save(){
-  try{ localStorage.setItem(SAVE_KEY, JSON.stringify({
-    inv:S.inv, hp:S.hp, hunger:S.hunger, day:S.day,
-    builds:placed.map(p=>({type:p.type,x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:p.rot})),
-    pos:{x:player.position.x,z:player.position.z},
-  })); }catch(e){}
+function collectSave(updatedAt=Date.now()){
+  return { version:SAVE_VERSION, updatedAt, name:S.name, room:S.room,
+    inv:{...S.inv}, hp:S.hp, hunger:S.hunger, day:S.day, time:S.time, weapon:S.weapon,
+    builds:(typeof placed!=='undefined'?placed:[]).map(p=>({type:p.type,
+      x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:p.rot})),
+    pos:(typeof player!=='undefined'&&player)
+      ? {x:+player.position.x.toFixed(2),z:+player.position.z.toFixed(2)}
+      : (S.savedPos||{x:0,z:2}) };
+}
+function writeLocal(obj){
+  localSave = obj;
+  try{ localStorage.setItem(SAVE_KEY, JSON.stringify(obj)); }catch(e){}
+}
+function save(urgent=false){
+  if(suppressSave) return;
+  writeLocal(collectSave());
+  cloudDirty = true;
+  scheduleCloudSave(urgent);
+}
+function mergeSaves(a,b){
+  if(!a) return b; if(!b) return a;
+  const newest = (a.updatedAt||0)>=(b.updatedAt||0)?a:b;
+  const key=x=>`${x.type??x.piece}|${x.x}|${x.z}|${x.rot||0}`;
+  const builds=[...new Map([...(a.builds||[]),...(b.builds||[])]
+    .map(x=>({type:x.type??x.piece,x:x.x,z:x.z,rot:x.rot||0}))
+    .map(x=>[key(x),x])).values()].slice(0,500);
+  const inv={};
+  for(const k of Object.keys(S.inv)) inv[k]=Math.max(a.inv?.[k]||0,b.inv?.[k]||0);
+  return { ...newest, version:SAVE_VERSION, inv, builds,
+    day:Math.max(a.day||1,b.day||1),
+    updatedAt:Math.max(a.updatedAt||0,b.updatedAt||0) };
+}
+function applySaveData(sv){
+  if(!sv) return;
+  suppressSave = true;
+  try{
+    Object.assign(S.inv, sv.inv||{});
+    S.hp=sv.hp??100; S.hunger=sv.hunger??100; S.day=sv.day||1;
+    S.time=sv.time??8; S.weapon=sv.weapon||'bow';
+    if(sv.name){ S.name=sv.name; const el=$('playerName'); if(el) el.value=sv.name; }
+    if(sv.room){ S.room=sv.room; const el=$('roomCode'); if(el) el.value=sv.room; }
+    if(typeof placed!=='undefined'){
+      for(const p of placed) scene.remove(p.group);
+      placed.length = 0;
+      for(const b of sv.builds||[]) if(BUILD_DEFS[b.type]) addPlaced(b.type,b.x,b.z,b.rot||0,false);
+    }
+    if(sv.pos && typeof player!=='undefined' && player) player.position.set(sv.pos.x,0,sv.pos.z);
+    S.savedBuilds = sv.builds||[]; S.savedPos = sv.pos||null;
+    writeLocal({ ...sv, version:SAVE_VERSION });
+    if(S.started) refreshHUD();
+  } finally { suppressSave = false; }
 }
 
 // ---------- renderer / scene ----------
@@ -416,7 +485,7 @@ function addPlaced(type,x,z,rot,announce=true){
   scene.add(g); placed.push({type,group:g,rot});
   if(announce) netSend({type:'build',piece:type,x:+x.toFixed(2),z:+z.toFixed(2),rot:+rot.toFixed(3),
     text:`${S.name} 蓋了${BUILD_DEFS[type].name}`});
-  save();
+  save(true); // building: local now, cloud right away
 }
 function addRemoteBuild(b){
   if(!b||!BUILD_DEFS[b.piece]) return false;
@@ -427,7 +496,9 @@ function addRemoteBuild(b){
   addPlaced(b.piece,b.x,b.z,b.rot||0,false);
   return true;
 }
+suppressSave = true;
 (S.savedBuilds||[]).forEach(b=>{ if(BUILD_DEFS[b.type]) addPlaced(b.type,b.x,b.z,b.rot||0,false); });
+suppressSave = false;
 
 // ---------- audio (tiny synth) ----------
 let audioCtx=null;
@@ -1026,11 +1097,173 @@ addEventListener('resize',()=>{
   renderer.setSize(innerWidth,innerHeight);
 });
 
+
+// ---------- account + cloud save ----------
+// Guest play always works (local save only). Logged in: progress mirrors
+// to the account on this game's own server, so updating the app, going
+// offline, logging out or switching devices never loses the save.
+const canCloud = () => !!serverOrigin() || /^https?:$/.test(location.protocol);
+const apiUrl = (path) => `${serverOrigin()}${path}`;
+function setSaveLabel(text){ const el=$('saveLabel'); if(el) el.textContent=text; }
+function setAccountMsg(text, isErr=false){
+  const el=$('accountMsg'); if(!el) return;
+  el.textContent=text; el.classList.toggle('err',isErr);
+}
+function updateAccountUI(){
+  const status=$('accountStatus'), form=$('accountForm'), out=$('logoutBtn');
+  if(!status) return;
+  if(auth){
+    status.textContent=`☁️ 已登入：${auth.user?.displayName||auth.user?.username||''}（進度自動存雲端）`;
+    form.classList.add('hidden'); out.classList.remove('hidden');
+    setSaveLabel(cloudDirty?'☁️ 雲端存檔待上傳…':'☁️ 雲端存檔已同步');
+  } else {
+    status.textContent='☁️ 登入帳號，進度存雲端：換手機、更新 App、下線都不會消失。';
+    form.classList.remove('hidden'); out.classList.add('hidden');
+    setSaveLabel('💾 訪客模式（只存這台裝置）');
+  }
+}
+async function authFetch(path, options={}){
+  const res = await fetch(apiUrl(path), { ...options,
+    headers:{ 'Content-Type':'application/json',
+      ...(auth?{Authorization:`Bearer ${auth.token}`}:{}), ...(options.headers||{}) } });
+  const data = await res.json().catch(()=>({}));
+  return { res, data };
+}
+function scheduleCloudSave(urgent=false){
+  if(!auth || !canCloud()) return;
+  clearTimeout(cloudTimer);
+  const wait = urgent ? 400 : Math.max(2500, 15000-(Date.now()-lastCloudUpload));
+  cloudTimer = setTimeout(()=>uploadCloud(), wait);
+}
+async function uploadCloud(keepalive=false){
+  if(!auth || !canCloud() || cloudSyncing) return false;
+  cloudSyncing = true;
+  try{
+    const obj = collectSave();
+    writeLocal(obj);
+    const { res, data } = await authFetch('/api/save', {
+      method:'PUT', body:JSON.stringify({ save:obj }), keepalive });
+    if(res.status===401){ onAuthExpired(); return false; }
+    if(!res.ok) throw new Error(data.error||res.status);
+    lastCloudUpload = Date.now();
+    if(data.conflict && data.save){
+      // Another device saved something newer: merge (never lose either
+      // side's house/inventory), apply, then upload the merged save.
+      const merged = mergeSaves(obj, data.save);
+      merged.updatedAt = Date.now();
+      applySaveData(merged);
+      cloudDirty = true;
+      cloudSyncing = false;
+      return uploadCloud(keepalive);
+    }
+    cloudDirty = false;
+    setSaveLabel('☁️ 雲端存檔已同步');
+    updateAccountUI();
+    return true;
+  }catch(e){
+    cloudDirty = true; // stays on device; retried when back online
+    setSaveLabel('☁️ 離線中：進度先存本機，連上自動上傳');
+    return false;
+  } finally { cloudSyncing = false; }
+}
+async function syncCloudOnLogin(){
+  if(!auth || !canCloud()) return;
+  try{
+    const { res, data } = await authFetch('/api/save');
+    if(res.status===401){ onAuthExpired(); return; }
+    if(!res.ok) throw new Error(data.error||res.status);
+    const cloud = data.save;
+    if(!cloud){
+      cloudDirty = true;
+      await uploadCloud(); // first login: this device's progress becomes the cloud save
+      setAccountMsg('☁️ 已把這台裝置的進度存上雲端');
+      return;
+    }
+    const local = localSave;
+    if(!local || (cloud.updatedAt||0) > (local.updatedAt||0)){
+      const merged = mergeSaves(local, cloud);
+      applySaveData(merged);
+      if(JSON.stringify(merged.builds)!==JSON.stringify(cloud.builds)
+        || JSON.stringify(merged.inv)!==JSON.stringify(cloud.inv)){
+        cloudDirty = true; await uploadCloud();
+      } else { cloudDirty=false; }
+      setAccountMsg('☁️ 已載入雲端進度');
+    } else if((local.updatedAt||0) > (cloud.updatedAt||0)){
+      cloudDirty = true;
+      await uploadCloud();
+      setAccountMsg('☁️ 已把本機較新的進度上傳雲端');
+    } else {
+      setAccountMsg('☁️ 雲端進度已同步');
+    }
+    updateAccountUI();
+  }catch(e){
+    setAccountMsg('⚠️ 連不上伺服器，先用本機進度玩，連上會自動同步', true);
+  }
+}
+function onAuthExpired(){
+  auth = null;
+  try{ localStorage.removeItem(AUTH_KEY); }catch(e){}
+  updateAccountUI();
+  setAccountMsg('登入已過期，請重新登入（本機進度還在，不會消失）', true);
+}
+async function doAuth(kind){
+  const username=$('accountUser').value.trim();
+  const password=$('accountPass').value;
+  if(!canCloud()){ setAccountMsg('⚠️ 目前連不到伺服器，請用線上版/App 登入', true); return; }
+  if(username.length<3){ setAccountMsg('帳號至少 3 個字', true); return; }
+  if(password.length<6){ setAccountMsg('密碼至少 6 個字', true); return; }
+  $('loginBtn').disabled = $('registerBtn').disabled = true;
+  setAccountMsg(kind==='register'?'註冊中…（伺服器喚醒可能要等一下）':'登入中…（伺服器喚醒可能要等一下）');
+  try{
+    const { res, data } = await authFetch(`/api/auth/${kind}`, {
+      method:'POST',
+      body:JSON.stringify({ username, password,
+        displayName:$('playerName').value.trim()||username }) });
+    if(!res.ok) throw new Error(data.error||'登入失敗');
+    auth = { token:data.token, user:data.user };
+    try{ localStorage.setItem(AUTH_KEY, JSON.stringify(auth)); }catch(e){}
+    $('accountPass').value='';
+    if(data.user?.displayName) $('playerName').value=data.user.displayName;
+    updateAccountUI();
+    setAccountMsg(kind==='register'?'🎉 註冊成功，進度開始存雲端':'🎉 登入成功');
+    await syncCloudOnLogin();
+  }catch(e){
+    setAccountMsg('⚠️ '+(e.message||'連不上伺服器，請稍後再試'), true);
+  } finally {
+    $('loginBtn').disabled = $('registerBtn').disabled = false;
+  }
+}
+$('loginBtn').onclick=()=>doAuth('login');
+$('registerBtn').onclick=()=>doAuth('register');
+$('accountPass').addEventListener('keydown',e=>{ if(e.key==='Enter') doAuth('login'); });
+$('logoutBtn').onclick=async()=>{
+  await uploadCloud(); // flush first: logout never loses progress
+  try{ await authFetch('/api/auth/logout',{method:'POST',body:'{}'}); }catch(e){}
+  auth = null;
+  try{ localStorage.removeItem(AUTH_KEY); }catch(e){}
+  // Local save intentionally kept: guest play continues from same progress.
+  updateAccountUI();
+  setAccountMsg('已登出。進度在雲端和本機都還在，重新登入就會同步回來。');
+};
+// Flush + retry hooks: closing/backgrounding/offline never loses progress.
+addEventListener('pagehide',()=>{ if(cloudDirty) uploadCloud(true); });
+addEventListener('beforeunload',()=>{ if(S.started){ writeLocal(collectSave()); cloudDirty=true; uploadCloud(true); } });
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden' && cloudDirty) uploadCloud(true);
+});
+addEventListener('online',()=>{ if(cloudDirty) uploadCloud(); });
+setInterval(()=>{ if(auth && cloudDirty && !cloudSyncing) uploadCloud(); }, 20000);
+if(localSave?.name) $('playerName').value = localSave.name;
+if(localSave?.room) $('roomCode').value = localSave.room;
+updateAccountUI();
+if(auth) syncCloudOnLogin();
+
 // ---------- start ----------
 $('startBtn').onclick=()=>{
   S.name=$('playerName').value.trim()||'云卿';
   S.room=($('roomCode').value.trim()||'HOME417').toUpperCase();
   S.partnerAI=$('partnerToggle').checked;
+  save(true);
   partner.visible=S.partnerAI;
   player.add(nameSprite(S.name));
   $('roomLabel').textContent=`🏠 房間 ${S.room}（兩人輸入同代碼一起玩）`;
