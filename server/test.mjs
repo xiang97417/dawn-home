@@ -95,10 +95,15 @@ try {
   const token = login.json.token;
   let sv = await api('/api/save', { token });
   check('no cloud save yet', sv.status === 200 && sv.json.save === null);
-  const saveV2 = { version: 6, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
+  const saveV2 = { version: 7, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
     inv: { wood: 30, stone: 9, iron: 7, ammo: 48, fish: 2, meat: 1, grilledFish: 1, stew: 0, berry: 4, hide: 1, seed: 9, part: 4, repairKit: 2, waterBottle: 3, bandage: 4, splint: 1, medicine: 2, tomato: 3, pumpkin: 1, vegSoup: 2 },
     hp: 88, hunger: 66, thirst: 41, toiletNeed: 130, hygiene: 57, energy: 23, fitness: 88, injuries: { bleeding: 2, fracture: 9, burn: 1 }, dropBag: { x: 10, z: -5, items: { wood: 12, bandage: 2, bogus: 5 }, expiresAt: Date.now() + 1800_000, owner: '云卿' }, day: 3, time: 14.5, weapon: 'sniper',
     weapons: ['bow', 'pistol', 'sniper', 'bogus-gun'], outfit: 'hanfu', camMode: 'first', fuel: 63,
+    quality: 'low', mags: { pistol: 3, rifle: 99, sniper: -2, bogus: 5 },
+    weaponSlots: { primary: 'sniper', secondary: 'pistol', melee: 'bogus' },
+    controls: { active: 'custom1', layouts: {
+      custom1: { fire: { x: 150, y: -5, scale: 9, opacity: 0 }, bogusBtn: { x: 1, y: 1 } },
+      shooter: { joystick: { x: 20, y: 65, scale: 1.4, opacity: .5 } } } },
     backpackTier: 2, tutorialDone: true,
     vehicleSel: { car: 'sports', moto: 'bogus', truck: 'tanker', boat: 'sailboat', plane: 'seaplane' },
     ownedVehicles: ['sports', 'tanker', 'sailboat', 'seaplane', 'bogus-car'],
@@ -129,7 +134,7 @@ try {
   check('cloud save keeps iron/ammo/weapons/outfit (bogus weapon dropped)',
     sv.json.save.inv.iron === 7 && sv.json.save.inv.ammo === 48
     && sv.json.save.weapon === 'sniper' && sv.json.save.outfit === 'hanfu'
-    && JSON.stringify(sv.json.save.weapons) === JSON.stringify(['bow', 'pistol', 'sniper'])
+    && JSON.stringify(sv.json.save.weapons) === JSON.stringify(['bow', 'melee', 'pistol', 'sniper'])
     && sv.json.save.camMode === 'first' && sv.json.save.fuel === 63,
     JSON.stringify(sv.json.save.weapons));
   check('cloud save keeps backpack tier/tutorial, vehicle storage validated+capped (base+storage mods)',
@@ -180,6 +185,23 @@ try {
     && sv.json.save.vehicleHealth.yacht.engine === 100
     && !('bogus-car' in sv.json.save.vehicleHealth),
     JSON.stringify(sv.json.save.vehicleSel));
+  check('cloud save v7: controls/quality/mags/slots validated, not stripped',
+    sv.json.save.version === 7 && sv.json.save.quality === 'low'
+    && sv.json.save.mags.pistol === 3 && sv.json.save.mags.rifle === 30
+    && sv.json.save.mags.sniper === 0 && !('bogus' in sv.json.save.mags)
+    && sv.json.save.weaponSlots.primary === 'sniper'
+    && sv.json.save.weaponSlots.secondary === 'pistol'
+    && sv.json.save.weaponSlots.melee === 'melee'
+    && sv.json.save.controls.active === 'custom1'
+    && sv.json.save.controls.layouts.custom1.fire.x === 100
+    && sv.json.save.controls.layouts.custom1.fire.y === 0
+    && sv.json.save.controls.layouts.custom1.fire.scale === 1.8
+    && sv.json.save.controls.layouts.custom1.fire.opacity === .25
+    && !('bogusBtn' in sv.json.save.controls.layouts.custom1)
+    && sv.json.save.controls.layouts.shooter.joystick.x === 20
+    && sv.json.save.controls.layouts.default.fire.x === 88
+    && !!sv.json.save.controls.layouts.custom2.weapons,
+    JSON.stringify(sv.json.save.controls));
   const stale = { ...saveV2, updatedAt: 1_600_000_000_000, inv: { ...saveV2.inv, wood: 1 } };
   sv = await api('/api/save', { method: 'PUT', token, body: { save: stale } });
   check('stale save cannot overwrite newer (conflict + newer returned)',

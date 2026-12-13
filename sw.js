@@ -1,7 +1,7 @@
 // 《曙光家園》 service worker: cache the app shell for offline play.
 // NEVER cache /api/ (SSE co-op, auth, cloud save) or /health.
 // Bump CACHE_VERSION whenever game files change.
-const CACHE_VERSION = 'dawn-home-v10';
+const CACHE_VERSION = 'dawn-home-v11';
 const APP_SHELL = [
   './',
   './index.html',

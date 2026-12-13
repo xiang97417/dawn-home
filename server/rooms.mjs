@@ -11,7 +11,7 @@ const ROOM_CODE = /^[A-Za-z0-9_-]{3,16}$/;
 const PLAYER_ID = /^[A-Za-z0-9_-]{4,32}$/;
 const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp', 'gardenBed', 'fence', 'toilet', 'shower', 'sink', 'treadmill', 'benchPress', 'dumbbells']);
 const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'storage', 'garden', 'loot', 'leave', 'dropbag', 'claimbag']);
-const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
+const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper', 'melee']);
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const WORLD_LIM = 290; // 大地圖 radius 258 + margin
 const MAX_ROOMS = 200;
@@ -86,7 +86,7 @@ function cleanVehicleStorage(raw) {
       used += Math.ceil(n / stack);
     }
     for (const w of WEAPON_IDS) {
-      if (w === 'bow') continue;
+      if (w === 'bow' || w === 'melee') continue;
       const key = 'weapon_' + w;
       const n = Math.min(Math.floor(clampNum(src[key], 0, 99) ?? 0),
         Math.max(0, cap - used));
@@ -122,7 +122,7 @@ export function createRooms({ now = () => Date.now() } = {}) {
       type: 'snapshot',
       players: [...room.players.values()]
         .filter((p) => p.id !== forId)
-        .map((p) => ({ from: p.id, name: p.name, x: p.x, y: p.y, z: p.z, rot: p.rot, speed: p.speed, outfit: p.outfit, weapon: p.weapon, veh: p.veh ?? null, vehModel: p.vehModel ?? null, vehMods: p.vehMods ?? null, vehSmoke: !!p.vehSmoke, vehHazard: !!p.vehHazard, bodyIcon: p.bodyIcon ?? '😊', fitness: p.fitness ?? 0 })),
+        .map((p) => ({ from: p.id, name: p.name, x: p.x, y: p.y, z: p.z, rot: p.rot, speed: p.speed, outfit: p.outfit, weapon: p.weapon, veh: p.veh ?? null, vehModel: p.vehModel ?? null, vehMods: p.vehMods ?? null, vehSmoke: !!p.vehSmoke, vehHazard: !!p.vehHazard, bodyIcon: p.bodyIcon ?? '😊', fitness: p.fitness ?? 0, stance: p.stance ?? 'stand', aiming: !!p.aiming })),
       builds: room.builds,
       vehicleStorage: room.vehicleStorage,
       garden: room.garden,
@@ -308,9 +308,11 @@ export function createRooms({ now = () => Date.now() } = {}) {
       const BODY_ICONS = new Set(['😊','😐','🤕','🥵','😖','😫','🥱','🤢','🩸','🦴','🔥']);
       const bodyIcon = BODY_ICONS.has(body.bodyIcon) ? body.bodyIcon : '😊';
       const fitness = Math.max(0, Math.min(100, Number(body.fitness) || 0));
-      Object.assign(player, { x, y, z, rot, speed, outfit, weapon, veh, vehModel, vehMods, vehSmoke, vehHazard, bodyIcon, fitness });
+      const stance = ['stand', 'crouch', 'prone'].includes(body.stance) ? body.stance : 'stand';
+      const aiming = !!body.aiming;
+      Object.assign(player, { x, y, z, rot, speed, outfit, weapon, veh, vehModel, vehMods, vehSmoke, vehHazard, bodyIcon, fitness, stance, aiming });
       broadcast(room, { type: 'state', from, name, x, y, z, rot, speed, outfit, weapon,
-        veh, vehModel, vehMods, vehSmoke, vehHazard, bodyIcon, fitness }, from);
+        veh, vehModel, vehMods, vehSmoke, vehHazard, bodyIcon, fitness, stance, aiming }, from);
     } else if (type === 'dropbag') {
       const raw = body.bag ?? {};
       const items = {};

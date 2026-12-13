@@ -2,7 +2,7 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;color:#fff;touch-action:none;user-select:none}
 #app,#app canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .hidden{display:none!important}
-#vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.42) 100%);z-index:2}
+#vignette{position:fixed;inset:0;pointer-events:none;z-index:2;background:radial-gradient(ellipse at center,transparent 52%,rgba(24,14,6,.40) 100%),linear-gradient(180deg,rgba(255,183,102,.10) 0%,transparent 34%,transparent 72%,rgba(16,34,58,.14) 100%);box-shadow:inset 0 0 18vmax rgba(20,12,4,.34)}
 #crosshair{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;color:rgba(255,255,255,.85);font-size:18px;text-shadow:0 1px 4px #000;pointer-events:none}
 #hud{position:fixed;inset:0;z-index:6;pointer-events:none}
 #statusCard{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;background:rgba(8,20,38,.62);border:1px solid rgba(255,210,130,.35);border-radius:16px;padding:10px 14px;backdrop-filter:blur(8px);min-width:218px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
@@ -212,3 +212,97 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
   .accountBtns button{padding:10px}
   .startCard .note{margin-top:9px;padding-bottom:4px}
 }
+
+/* ---- 1.6.0 shooter HUD (Delta-Force-mobile style) ---- */
+#crosshair{width:34px;height:34px;font-size:0;transition:transform .12s}
+#crosshair .ch{position:absolute;background:rgba(255,255,255,.92);box-shadow:0 1px 4px #000;border-radius:2px}
+#crosshair .t{left:50%;top:0;width:2px;height:9px;transform:translateX(-50%)}
+#crosshair .b{left:50%;bottom:0;width:2px;height:9px;transform:translateX(-50%)}
+#crosshair .l{left:0;top:50%;width:9px;height:2px;transform:translateY(-50%)}
+#crosshair .r{right:0;top:50%;width:9px;height:2px;transform:translateY(-50%)}
+#crosshair .dot{left:50%;top:50%;width:3px;height:3px;border-radius:50%;transform:translate(-50%,-50%)}
+#crosshair.ads{transform:translate(-50%,-50%) scale(.55)}
+#crosshair.ads .ch{background:#7dffb0}
+#crosshair.reloading{opacity:.45}
+#minimapWrap{position:absolute;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;z-index:6}
+#compass,#clock{background:rgba(8,16,28,.62);border:1px solid rgba(255,255,255,.28);border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;color:#eaf4ff;backdrop-filter:blur(6px);white-space:nowrap}
+#clock{margin:0;color:#cfe6ff}
+#minimap{position:static;width:118px;height:118px;border:2px solid rgba(255,255,255,.55);border-radius:50%;background:rgba(10,30,20,.55);box-shadow:0 8px 24px rgba(0,0,0,.45);pointer-events:auto;cursor:pointer}
+#statusCard{top:calc(max(10px,env(safe-area-inset-top)) + 168px);left:max(10px,env(safe-area-inset-left));min-width:0;width:176px;padding:7px 10px;border-radius:14px;background:rgba(8,16,28,.55);border-color:rgba(255,255,255,.22)}
+.gameTitle{display:none}
+.barRow{font-size:11px;margin:2px 0;gap:5px}
+.barRow span{width:46px}.barRow b{width:24px}
+.bar{height:7px}
+#bodyStatus{font-size:11px;margin-top:3px}
+#roomLabel,#saveLabel{font-size:10px}
+#topBtns{right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));flex-direction:row;flex-wrap:wrap;justify-content:flex-end;max-width:min(52vw,560px);gap:6px}
+#topBtns button{width:40px;height:40px;font-size:17px;background:rgba(10,18,30,.58);border-color:rgba(255,255,255,.35);backdrop-filter:blur(6px)}
+#topBtns button.qualityBtn{width:auto;border-radius:99px;padding:0 12px;font-size:13px;font-weight:800}
+#inventory{bottom:max(10px,env(safe-area-inset-bottom));max-width:300px}
+#prompt{bottom:19%}
+#buildBar{bottom:118px}
+.ctlBtn{position:absolute;width:62px;height:62px;border-radius:50%;border:1.5px solid rgba(255,255,255,.45);background:rgba(12,20,34,.52);color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;gap:0;pointer-events:auto;backdrop-filter:blur(4px);cursor:pointer;touch-action:none;z-index:6;padding:0}
+.ctlBtn .ctlIcon{font-size:22px;line-height:1.05;text-shadow:0 1px 4px #000}
+.ctlBtn .ctlLabel{font-size:11px;font-weight:700;line-height:1.1;text-shadow:0 1px 4px #000}
+.ctlBtn.fireBtn{width:92px;height:92px;background:rgba(20,26,40,.55);border-width:2px}
+.ctlBtn.fireBtn .ctlIcon{font-size:40px}
+.ctlBtn.fireBtn .ctlLabel{font-size:13px}
+.ctlBtn.smallBtn{width:52px;height:52px}
+.ctlBtn.smallBtn .ctlIcon{font-size:19px}
+.ctlBtn.on{background:rgba(247,151,30,.78);border-color:#ffd98a}
+.ctlBtn:active{background:rgba(247,151,30,.85)}
+#joystick{left:13%;top:72%;bottom:auto;width:122px;height:122px;background:rgba(12,20,34,.38);border-color:rgba(255,255,255,.45);backdrop-filter:blur(3px);z-index:6;touch-action:none}
+#stick{background:rgba(255,255,255,.78);width:54px;height:54px}
+#weaponSlots{position:absolute;left:50%;top:93%;display:flex;gap:7px;pointer-events:auto;z-index:6}
+.slotBtn{position:relative;width:74px;height:52px;border-radius:12px;border:1.5px solid rgba(255,255,255,.38);background:rgba(10,18,30,.58);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(5px);padding:2px 4px}
+.slotBtn .slotKey{position:absolute;left:5px;top:2px;font-size:10px;color:#ffd98a;font-weight:900}
+.slotBtn .slotIcon{font-size:19px;line-height:1.05}
+.slotBtn .slotName{font-size:11px;font-weight:700;line-height:1.1}
+.slotBtn .slotMag{position:absolute;right:5px;bottom:2px;font-size:10px;color:#cfe6ff}
+.slotBtn.sel{border-color:#ffd98a;background:rgba(120,85,20,.78);box-shadow:0 0 0 2px rgba(255,217,138,.35)}
+.slotBtn.empty{opacity:.45}
+#ammoHud{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));text-align:right;pointer-events:none;z-index:6;text-shadow:0 2px 8px #000}
+.ammoWeapon{font-size:14px;font-weight:800;color:#eaf4ff}
+.ammoCount{font-size:42px;font-weight:900;line-height:1;color:#fff}
+.ammoCount span{font-size:20px;color:#bcd6f5}
+.ammoCount.low{color:#ff9d9d}
+.ammoHint{font-size:12px;color:#cfe6ff}
+.ammoHint.warn{color:#ffd166;font-weight:900}
+.reloadBar{width:110px;height:6px;margin:4px 0 0 auto;background:rgba(255,255,255,.25);border-radius:99px;overflow:hidden}
+.reloadBar>div{height:100%;background:#ffd166;border-radius:99px}
+#stanceHud{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 104px);background:rgba(10,18,30,.55);border:1px solid rgba(255,255,255,.3);border-radius:99px;padding:3px 11px;font-size:12px;font-weight:800;pointer-events:none;z-index:6;backdrop-filter:blur(5px)}
+#hud.inVehicle:not(.editing) .ctlBtn,#hud.inVehicle:not(.editing) #weaponSlots,#hud.inVehicle:not(.editing) #ammoHud,#hud.inVehicle:not(.editing) #stanceHud{display:none!important}
+@media(pointer:coarse){
+  .ctlBtn{display:flex}
+  #joystick{display:block}
+  #minimap{width:92px;height:92px}
+  #statusCard{top:calc(max(10px,env(safe-area-inset-top)) + 140px);width:148px;transform:none;padding:6px 8px}
+  .barRow{font-size:10px}.barRow span{width:40px}
+  #inventory{display:none}
+  .slotBtn{width:64px;height:46px}
+  .ammoCount{font-size:34px}
+  #topBtns{max-width:58vw}
+  #topBtns button{width:36px;height:36px;font-size:15px}
+}
+@media(max-height:500px){
+  #minimap{width:76px;height:76px}
+  #statusCard{top:calc(max(8px,env(safe-area-inset-top)) + 118px);width:138px}
+  #bodyStatus,#roomLabel,#saveLabel{display:none}
+}
+/* layout editor */
+#layoutEditor{position:absolute;left:50%;top:max(56px,env(safe-area-inset-top));transform:translateX(-50%);width:min(430px,94vw);background:rgba(8,18,34,.92);border:1.5px solid rgba(255,217,138,.65);border-radius:18px;padding:12px 16px;pointer-events:auto;z-index:12;box-shadow:0 18px 50px rgba(0,0,0,.55);backdrop-filter:blur(10px)}
+.layoutTitle{font-size:17px;font-weight:900;color:#ffd98a;text-align:center}
+.layoutTabs,.layoutQuality,.layoutBtns{display:flex;gap:7px;justify-content:center;margin-top:9px;flex-wrap:wrap;align-items:center;font-size:14px}
+.layoutTabs button,.layoutQuality button,.layoutBtns button{border:1.5px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);color:#fff;border-radius:99px;padding:7px 15px;font-size:14px;font-weight:800;cursor:pointer}
+.layoutTabs button.sel,.layoutQuality button.sel{background:linear-gradient(90deg,#f7971e,#ffd200);color:#3a2400;border-color:#ffd98a}
+.layoutBtns button.primary{background:linear-gradient(90deg,#19b98a,#5ff2c0);color:#043324;border:none}
+#layoutSelectedName{text-align:center;margin-top:9px;font-weight:800;color:#bfeaff}
+.layoutSlider{display:flex;align-items:center;gap:9px;margin-top:8px;font-size:14px}
+.layoutSlider input{flex:1;accent-color:#ffd166;height:28px}
+.layoutSlider b{width:44px;text-align:right;color:#ffd98a}
+.layoutHint{text-align:center;font-size:12px;color:#93aecf;margin-top:8px}
+#hud.editing [data-control]{outline:2px dashed rgba(255,255,255,.75);outline-offset:3px;display:flex!important}
+#hud.editing #joystick{display:block!important}
+#hud.editing #weaponSlots{display:flex!important}
+#hud.editing [data-control]::after{content:attr(data-label);position:absolute;left:50%;bottom:-21px;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#ffe9b8;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:800;white-space:nowrap;pointer-events:none}
+#hud.editing .ctlSelected{outline:3px solid #ffd166;box-shadow:0 0 0 5px rgba(255,209,102,.35)}

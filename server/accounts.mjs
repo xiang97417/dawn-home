@@ -23,7 +23,7 @@ const scryptAsync = promisify(scrypt);
 const USERNAME_RE = /^[\p{L}\p{N}_-]{3,24}$/u;
 const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp', 'gardenBed', 'fence', 'toilet', 'shower', 'sink', 'treadmill', 'benchPress', 'dumbbells']);
 const INV_KEYS = ['wood', 'stone', 'iron', 'ammo', 'fish', 'meat', 'grilledFish', 'stew', 'berry', 'hide', 'seed', 'part', 'repairKit', 'waterBottle', 'bandage', 'splint', 'medicine', 'tomato', 'cabbage', 'carrot', 'corn', 'pumpkin', 'vegSoup', 'grilledCorn', 'pumpkinStew'];
-const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
+const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper', 'melee']);
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const ITEM_STACKS = { wood:50, stone:50, iron:50, hide:20, ammo:100,
   fish:20, meat:20, berry:20, grilledFish:20, stew:20, seed:50, part:50, repairKit:10, waterBottle:10, bandage:10, splint:5, medicine:10,
@@ -89,7 +89,7 @@ export function cleanGarden(raw) {
 }
 const MAX_BODY = 262_144; // saves with 500 builds fit comfortably
 const SESSION_TTL_MS = 180 * 24 * 3600_000; // stay logged in ~6 months
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 const clampNum = (v, lo, hi, dflt) => {
   const n = Number(v);
@@ -98,6 +98,64 @@ const clampNum = (v, lo, hi, dflt) => {
 const cleanText = (v, max) => String(v ?? '')
   .replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+
+// ---- v7: 自訂控制配置 / 畫質 / 彈匣 / 武器槽（與 client 同一套規則） ----
+export const CONTROL_IDS = ['joystick','fire','ads','jump','crouch','prone',
+  'sprint','interact','reload','build','eat','place','weapons'];
+const LAYOUT_IDS = ['default','shooter','custom1','custom2'];
+const CONTROL_PRESETS = {
+  default:{joystick:[13,72],sprint:[13,48],fire:[88,70],ads:[76,56],
+    jump:[89,47],crouch:[77,83],prone:[65,86],interact:[66,68],
+    reload:[65,50],build:[34,90],eat:[43,90],place:[52,90],weapons:[50,93]},
+  shooter:{joystick:[12,70],sprint:[23,84],fire:[86,66],ads:[72,76],
+    jump:[90,42],crouch:[74,90],prone:[62,90],interact:[62,60],
+    reload:[76,46],build:[30,90],eat:[39,90],place:[48,90],weapons:[50,93]},
+};
+export function cleanQuality(raw) {
+  return ['auto','high','medium','low'].includes(raw) ? raw : 'auto';
+}
+export function cleanControlLayouts(raw) {
+  const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  const layouts = {};
+  for (const lid of LAYOUT_IDS) {
+    const preset = CONTROL_PRESETS[lid === 'shooter' ? 'shooter' : 'default'];
+    const given = (src.layouts && typeof src.layouts === 'object')
+      ? src.layouts[lid] : null;
+    const out = {};
+    for (const cid of CONTROL_IDS) {
+      const e = (given && given[cid] && typeof given[cid] === 'object')
+        ? given[cid] : {};
+      out[cid] = {
+        x: +clampNum(e.x, 0, 100, preset[cid][0]).toFixed(2),
+        y: +clampNum(e.y, 0, 100, preset[cid][1]).toFixed(2),
+        scale: +clampNum(e.scale, .6, 1.8, 1).toFixed(2),
+        opacity: +clampNum(e.opacity, .25, 1, .92).toFixed(2),
+      };
+    }
+    layouts[lid] = out;
+  }
+  return { active: LAYOUT_IDS.includes(src.active) ? src.active : 'default',
+    layouts };
+}
+const MAG_SIZES = { crossbow:1, pistol:12, shotgun:6, rifle:30, sniper:5 };
+export function cleanMags(raw) {
+  const out = {};
+  for (const [id, size] of Object.entries(MAG_SIZES))
+    out[id] = Math.floor(clampNum(raw?.[id], 0, size, size));
+  return out;
+}
+export function cleanWeaponSlots(raw, owned) {
+  const has = (id) => WEAPON_IDS.has(id) && (owned || []).includes(id);
+  return {
+    primary: has(raw?.primary) && raw.primary !== 'pistol'
+        && raw.primary !== 'melee'
+      ? raw.primary
+      : (['sniper','rifle','shotgun','crossbow','bow'].find(has) || 'bow'),
+    secondary: has(raw?.secondary) && raw.secondary !== 'melee'
+      ? raw.secondary : (has('pistol') ? 'pistol' : null),
+    melee: 'melee',
+  };
+}
 
 function cleanItemCounts(raw, slotCap) {
   const out = {};
@@ -116,7 +174,7 @@ function cleanItemCounts(raw, slotCap) {
     used += Math.ceil(n / stack);
   }
   for (const w of WEAPON_IDS) {
-    if (w === 'bow') continue;
+    if (w === 'bow' || w === 'melee') continue;
     const key = 'weapon_' + w;
     const n = Math.min(Math.floor(clampNum(raw[key], 0, 99, 0)),
       Math.max(0, slotCap - used));
@@ -165,8 +223,12 @@ export function cleanSave(raw) {
     if (seen.has(key)) continue;
     seen.add(key); builds.push(item);
   }
+  const ownedWeapons = [...new Set(['bow', 'melee',
+    ...(Array.isArray(raw.weapons) ? raw.weapons.filter((w) => WEAPON_IDS.has(w)) : []),
+    ...(raw.weapon === 'gun' ? ['rifle'] : []),
+    ...(WEAPON_IDS.has(raw.weapon) ? [raw.weapon] : [])])];
   return {
-    version,
+    version: SAVE_VERSION, // older saves migrate forward, fields defaulted
     updatedAt: Math.floor(clampNum(raw.updatedAt, 0, 4_102_444_800_000, 0)),
     name: cleanText(raw.name, 24),
     room: cleanText(raw.room, 16).toUpperCase(),
@@ -187,10 +249,11 @@ export function cleanSave(raw) {
     time: clampNum(raw.time, 0, 24, 8),
     weapon: raw.weapon === 'gun' ? 'rifle'
       : (WEAPON_IDS.has(raw.weapon) ? raw.weapon : 'bow'),
-    weapons: [...new Set(['bow',
-      ...(Array.isArray(raw.weapons) ? raw.weapons.filter((w) => WEAPON_IDS.has(w)) : []),
-      ...(raw.weapon === 'gun' ? ['rifle'] : []),
-      ...(WEAPON_IDS.has(raw.weapon) ? [raw.weapon] : [])])],
+    weapons: ownedWeapons,
+    controls: cleanControlLayouts(raw.controls),
+    quality: cleanQuality(raw.quality),
+    mags: cleanMags(raw.mags),
+    weaponSlots: cleanWeaponSlots(raw.weaponSlots, ownedWeapons),
     outfit: OUTFIT_IDS.has(raw.outfit) ? raw.outfit : 'tee',
     camMode: raw.camMode === 'first' ? 'first' : 'third',
     fuel: clampNum(raw.fuel, 0, 100, 100),

@@ -22,7 +22,7 @@
 <div id="app"></div>
 
 <div id="vignette"></div>
-<div id="crosshair">＋</div>
+<div id="crosshair" class="hidden"><span class="ch t"></span><span class="ch b"></span><span class="ch l"></span><span class="ch r"></span><span class="ch dot"></span></div>
 
 <!-- HUD -->
 <div id="hud" class="hidden">
@@ -36,15 +36,24 @@
     <div class="barRow"><span>😴 精力</span><div class="bar energy"><div id="energyFill"></div></div><b id="energyText">100</b></div>
     <div class="barRow"><span>🏃 體力</span><div class="bar stamina"><div id="staminaFill"></div></div><b id="staminaText">100</b></div>
     <div id="bodyStatus">😊 身體狀況良好</div>
-    <div id="clock">☀️ 第 1 天 08:00</div>
     <div id="roomLabel"></div>
     <div id="saveLabel"></div>
   </div>
 
-  <canvas id="minimap" width="132" height="132"></canvas>
+  <div id="minimapWrap">
+    <div id="compass">🧭 北 0°</div>
+    <canvas id="minimap" width="132" height="132"></canvas>
+    <div id="clock">☀️ 第 1 天 08:00</div>
+  </div>
 
   <div id="inventory"></div>
-  <div id="weaponLabel">🏹 獵弓（按 7 切換獵槍）</div>
+  <div id="weaponSlots" data-control="weapons">
+    <button class="slotBtn" data-slot="1" title="主武器 (1)"></button>
+    <button class="slotBtn" data-slot="2" title="副武器 (2)"></button>
+    <button class="slotBtn" data-slot="3" title="近戰 (3)"></button>
+  </div>
+  <div id="ammoHud"></div>
+  <div id="stanceHud">🧍 站立</div>
   <div id="prompt" class="hidden"></div>
   <div id="toast" class="hidden"></div>
   <div id="speedo" class="hidden">0 km/h</div>
@@ -183,10 +192,14 @@
   <div id="helpPanel" class="panel hidden">
     <h3>操作說明</h3>
     <div class="helpText">
-      <p><b>WASD</b> 移動／駕駛　<b>Shift</b> 奔跑</p>
-      <p><b>拖曳畫面</b> 轉動鏡頭　<b>滾輪</b> 縮放</p>
+      <p><b>WASD</b> 移動／駕駛　<b>Shift</b> 奔跑　<b>空白鍵</b> 跳躍</p>
+      <p><b>Ctrl</b> 蹲下　<b>Z</b> 趴下（開車時 Z/X 是方向燈）　姿勢會影響速度和鏡頭高度</p>
+      <p><b>拖曳畫面</b> 轉動鏡頭　<b>滾輪</b> 縮放　<b>按住滑鼠右鍵</b> 開鏡瞄準（移動變慢、準星更準）</p>
       <p><b>E</b> 互動（上車／釣魚／烹飪／砍樹挖礦）</p>
-      <p><b>F</b> 射擊　<b>7</b> 切換武器　<b>Q</b> 吃東西</p>
+      <p><b>F</b> 射擊　<b>1</b> 主武器　<b>2</b> 副武器（手槍）　<b>3</b> 近戰刀　<b>7</b> 輪流切換　<b>R</b> 換彈（建造時 R 是旋轉）　<b>Q</b> 吃東西</p>
+      <p>槍有彈匣：手槍 12、霰彈 6、步槍 30、狙擊 5、複合弓 1 發一裝，獵弓不用換彈。右下角看彈匣／備用子彈。</p>
+      <p><b>🎛️ 自訂控制配置</b>：右上按鈕開啟，選預設／射擊／自訂1／自訂2，拖曳任何按鈕和搖桿到想要的位置，點選按鈕可調大小和透明度，設定會存檔同步雲端。</p>
+      <p><b>畫質</b>：右上「畫質」按鈕切換自動／高／中／低；自動會依流暢度自己調整。</p>
       <p><b>I</b> 背包　<b>T</b> 車輛儲物（靠近車輛）　<b>M</b> 大地圖　<b>C</b> 工作台製作　<b>G</b> 衣櫃換衣服</p>
       <p><b>P</b> 車庫選車／改裝（家旁停車區）　<b>J</b> 家園菜園種菜</p>
       <p>地圖會隨機出現補給箱、食物、彈藥、改裝零件箱，靠近按 E 撿；撿完過幾分鐘會在別處刷新。</p>
@@ -202,23 +215,54 @@
       <p><b>🧍 身體</b>：按 <b>O</b> 看身體狀態。Q 吃東西、喝水瓶解渴，家裡有浴室（廁所／淋浴／洗手台）和健身角（跑步機／臥推／啞鈴），也能自己蓋。太渴、憋太久、太髒、太累會掉體力和血，記得照顧自己。</p>
       <p><b>B</b> 建造模式　<b>1–8</b> 選建材　<b>R</b> 旋轉　<b>滑鼠點擊／放置鍵</b> 放置</p>
       <p><b>H</b> 說明　<b>N</b> 靜音</p>
-      <p>手機：左搖桿移動，右側按鈕互動／射擊，拖曳右半畫面轉鏡頭。</p>
+      <p>手機：左搖桿移動、衝刺鍵開關奔跑，右側大開火鍵按住連發，瞄準鍵開鏡，跳／蹲／趴／互動／換彈都在右邊，拖曳畫面轉鏡頭。按鈕位置不順手就用 🎛️ 自己排。</p>
       <p>大地圖有湖泊、森林、花海草原、丘陵、小鎮遺跡和第二個湖，道路都連通，開車騎車去兜風吧。雙人輸入相同房間代碼即可一起玩，衣服和武器也會同步。</p>
     </div>
     <button class="wideBtn" id="replayTutorialBtn">🎓 重看新手教學</button>
     <button class="wideBtn" data-close="helpPanel">關閉</button>
   </div>
 
-  <!-- Touch controls -->
-  <div id="joystick"><div id="stick"></div></div>
-  <div id="touchBtns">
-    <button id="btnInteract">互動</button>
-    <button id="btnShoot">射擊</button>
-    <button id="btnBuild">建造</button>
-    <button id="btnEat">吃</button>
-    <button id="btnPlace" class="hidden">放置</button>
+  <!-- Shooter touch controls (draggable in 🎛️ layout editor) -->
+  <div id="joystick" data-control="joystick"><div id="stick"></div></div>
+  <button id="btnShoot" class="ctlBtn fireBtn" data-control="fire"><span class="ctlIcon">◎</span><span class="ctlLabel">開火</span></button>
+  <button id="btnAds" class="ctlBtn" data-control="ads"><span class="ctlIcon">🎯</span><span class="ctlLabel">瞄準</span></button>
+  <button id="btnJump" class="ctlBtn" data-control="jump"><span class="ctlIcon">⬆</span><span class="ctlLabel">跳躍</span></button>
+  <button id="btnCrouch" class="ctlBtn" data-control="crouch"><span class="ctlIcon">🦵</span><span class="ctlLabel">蹲下</span></button>
+  <button id="btnProne" class="ctlBtn" data-control="prone"><span class="ctlIcon">🛌</span><span class="ctlLabel">趴下</span></button>
+  <button id="btnSprint" class="ctlBtn" data-control="sprint"><span class="ctlIcon">🏃</span><span class="ctlLabel">衝刺</span></button>
+  <button id="btnInteract" class="ctlBtn" data-control="interact"><span class="ctlIcon">✋</span><span class="ctlLabel">互動</span></button>
+  <button id="btnReload" class="ctlBtn" data-control="reload"><span class="ctlIcon">⟳</span><span class="ctlLabel">換彈</span></button>
+  <button id="btnBuild" class="ctlBtn smallBtn" data-control="build"><span class="ctlIcon">🔨</span><span class="ctlLabel">建造</span></button>
+  <button id="btnEat" class="ctlBtn smallBtn" data-control="eat"><span class="ctlIcon">🍗</span><span class="ctlLabel">吃</span></button>
+  <button id="btnPlace" class="ctlBtn smallBtn hidden" data-control="place"><span class="ctlIcon">📌</span><span class="ctlLabel">放置</span></button>
+
+  <!-- 自訂控制配置 editor -->
+  <div id="layoutEditor" class="hidden">
+    <div class="layoutTitle">🎛️ 自訂控制配置</div>
+    <div class="layoutTabs">
+      <button data-layout-tab="default">預設</button>
+      <button data-layout-tab="shooter">射擊</button>
+      <button data-layout-tab="custom1">自訂1</button>
+      <button data-layout-tab="custom2">自訂2</button>
+    </div>
+    <div id="layoutSelectedName">已選：開火</div>
+    <label class="layoutSlider">大小 <input id="layoutScale" type="range" min="0.6" max="1.8" step="0.05" value="1"><b id="layoutScaleVal">100%</b></label>
+    <label class="layoutSlider">透明度 <input id="layoutOpacity" type="range" min="0.25" max="1" step="0.05" value="0.92"><b id="layoutOpacityVal">92%</b></label>
+    <div class="layoutQuality">畫質
+      <button data-quality="auto">自動</button>
+      <button data-quality="high">高</button>
+      <button data-quality="medium">中</button>
+      <button data-quality="low">低</button>
+    </div>
+    <div class="layoutBtns">
+      <button id="layoutReset">↩️ 重置此配置</button>
+      <button id="layoutDone" class="primary">✅ 完成</button>
+    </div>
+    <div class="layoutHint">拖曳畫面上的按鈕和搖桿排位置；編輯時按鈕不會觸發動作。</div>
   </div>
   <div id="topBtns">
+    <button id="btnQuality" class="qualityBtn" title="畫質：自動/高/中/低">畫質・自動</button>
+    <button id="btnLayout" title="自訂控制配置">🎛️</button>
     <button id="btnBackpack" title="背包 (I)">🎒</button>
     <button id="btnMap" title="大地圖 (M)">🗺️</button>
     <button id="btnCraft" title="工作台造槍 (C)">🔫</button>
@@ -229,7 +273,7 @@
     <button id="btnNav" title="導航／大地圖 (M)">🧭</button>
     <button id="btnRepairTop" title="車輛維修 (U)">🔧</button>
     <button id="btnBody" title="身體狀態 (O)">🧍</button>
-    <button id="btnWeapon" title="切換武器 (7)">🏹</button>
+    <button id="btnWeapon" title="切換武器 (7／1·2·3 武器槽)">🏹</button>
     <button id="btnHelp" title="說明 (H)">？</button>
   </div>
 </div>
