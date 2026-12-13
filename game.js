@@ -11,19 +11,75 @@ const $ = id => document.getElementById(id);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const rand = (a,b)=>a+Math.random()*(b-a);
 const dist2D = (a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-const WORLD_R = 108;
+const WORLD_R = 258; // 大地圖: ~2.4x the old radius, ~5.7x the area
 const LAKE = {x:42,z:30,r:21};
+const POND = {x:-168,z:128,r:24}; // 第二個湖（西邊）
+const ZONES = [
+  {id:'home',  name:'🏠 湖邊家園', x:0,    z:0,    r:58,  color:'rgba(124,180,90,.55)'},
+  {id:'lake',  name:'🎣 明鏡湖',   x:42,   z:30,   r:34,  color:'rgba(61,143,196,.55)'},
+  {id:'forest',name:'🌲 霧松森林', x:-150, z:-46,  r:74,  color:'rgba(38,96,52,.62)'},
+  {id:'flower',name:'🌸 花海草原', x:158,  z:-96,  r:70,  color:'rgba(232,140,180,.42)'},
+  {id:'hills', name:'⛰️ 曙光丘陵', x:-52,  z:-182, r:78,  color:'rgba(150,140,120,.55)'},
+  {id:'town',  name:'🏘️ 小鎮遺跡', x:152,  z:142,  r:62,  color:'rgba(190,160,110,.55)'},
+  {id:'pond',  name:'🦆 蘆葦湖',   x:-168, z:128,  r:58,  color:'rgba(80,160,190,.5)'},
+  {id:'meadow',name:'🌾 南邊牧場', x:-38,  z:168,  r:66,  color:'rgba(190,200,110,.45)'},
+];
+const BENCHES = [{x:7.5,z:9.5,name:'家園工作台'},{x:146,z:136,name:'小鎮工作台'}];
 const SAVE_KEY = 'dawn-home-save-v1'; // key kept across versions: updates never wipe it
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 const AUTH_KEY = 'dawn-home-auth-v1';
+
+// ---------- weapons (造槍: materials are deliberately cheap/abundant) ----------
+const WEAPONS = {
+  bow:    {name:'獵弓',   icon:'🏹', dmg:1, cd:.85, range:40,  ammo:0, desc:'安靜好用，箭不用錢'},
+  crossbow:{name:'複合弓',icon:'🎯', dmg:3, cd:.8,  range:55,  ammo:0, cost:{wood:4,iron:2}, desc:'弓的升級版，威力大很多'},
+  pistol: {name:'手槍',   icon:'🔫', dmg:2, cd:.34, range:48,  ammo:1, cost:{iron:3,wood:1}, desc:'射速快，隨身好帶'},
+  shotgun:{name:'霰彈槍', icon:'💥', dmg:5, cd:1.05,range:30,  ammo:1, cost:{iron:5,wood:3}, desc:'近距離一槍超痛'},
+  rifle:  {name:'步槍',   icon:'🪖', dmg:3, cd:.62, range:78,  ammo:1, cost:{iron:6,wood:2}, desc:'中遠距離穩定好打獵'},
+  sniper: {name:'狙擊槍', icon:'🔭', dmg:7, cd:1.5, range:125, ammo:1, cost:{iron:8,stone:3,wood:2}, desc:'超遠距離，一槍放倒鹿'},
+};
+const WEAPON_ORDER = Object.keys(WEAPONS);
+const AMMO_RECIPE = {name:'子彈 ×24', icon:'🧨', cost:{iron:1,stone:1}, gain:24,
+  desc:'一鐵一石做 24 發，便宜到不用省'};
+
+// ---------- outfits (衣櫃: 西式 / 中式 / 休閒, free, change anytime) ----------
+// shape: dress|robe|skirt|coat|none ; hat: cap|cowboy|helmet|bun|hood|straw|none
+const OUTFITS = [
+  // 休閒
+  {id:'tee',     cat:'休閒', name:'T恤牛仔褲', icon:'👕', shirt:0x2e6fb7, pants:0x33415c, accent:0xffd166},
+  {id:'hoodie',  cat:'休閒', name:'連帽衛衣',   icon:'🧥', shirt:0x7a4fa3, pants:0x2b2f36, accent:0xffd166, hat:'hood'},
+  {id:'sport',   cat:'休閒', name:'運動服',     icon:'🏃', shirt:0xe5484d, pants:0x1d3557, accent:0xffffff, hat:'cap'},
+  {id:'denim',   cat:'休閒', name:'牛仔外套',   icon:'🧢', shirt:0x3a6ea5, pants:0x274060, accent:0xd9a441, hat:'cap'},
+  {id:'pajama',  cat:'休閒', name:'睡衣',       icon:'🌙', shirt:0xf6c6d8, pants:0xf6c6d8, accent:0xffffff, shape:'robe'},
+  {id:'swim',    cat:'休閒', name:'夏日泳裝',   icon:'🏖️', shirt:0xff8c42, pants:0x118ab2, accent:0xffffff, hat:'straw'},
+  {id:'sundress',cat:'休閒', name:'碎花洋裝',   icon:'🌻', shirt:0xffb3c6, pants:0xffb3c6, accent:0xffffff, shape:'dress', hat:'straw', longHair:true},
+  // 西式
+  {id:'suit',    cat:'西式', name:'西裝',       icon:'🤵', shirt:0x23262e, pants:0x23262e, accent:0xffffff, shape:'coat', tie:true},
+  {id:'gown',    cat:'西式', name:'晚禮服',     icon:'👗', shirt:0x8e2a5c, pants:0x8e2a5c, accent:0xffd98a, shape:'dress', longHair:true},
+  {id:'cowboy',  cat:'西式', name:'牛仔裝',     icon:'🤠', shirt:0xb5651d, pants:0x3a5a8c, accent:0x6b4423, hat:'cowboy'},
+  {id:'knight',  cat:'西式', name:'騎士鎧甲',   icon:'🛡️', shirt:0xb9c2cc, pants:0x8d99a6, accent:0xc23b3b, hat:'helmet', shape:'coat', metal:true},
+  {id:'pirate',  cat:'西式', name:'海盜船長',   icon:'🏴‍☠️', shirt:0x5c2e2e, pants:0x2b2118, accent:0xffd166, shape:'coat', hat:'cowboy'},
+  {id:'maid',    cat:'西式', name:'女僕裝',     icon:'🎀', shirt:0x2b2f36, pants:0x2b2f36, accent:0xffffff, shape:'dress', longHair:true},
+  // 中式
+  {id:'hanfu',   cat:'中式', name:'漢服',       icon:'🏮', shirt:0xf3e5c8, pants:0xc9a86a, accent:0xa83226, shape:'robe', hat:'bun', longHair:true},
+  {id:'hanfu2',  cat:'中式', name:'青衫漢服',   icon:'🎋', shirt:0x7fb69e, pants:0x4a7a63, accent:0xffffff, shape:'robe', hat:'bun', longHair:true},
+  {id:'tang',    cat:'中式', name:'唐裝',       icon:'🧧', shirt:0xa83226, pants:0x3a2a1c, accent:0xffd166, shape:'coat'},
+  {id:'qipao',   cat:'中式', name:'旗袍',       icon:'🌺', shirt:0x14665a, pants:0x14665a, accent:0xffd98a, shape:'dress', hat:'bun', longHair:true},
+  {id:'wuxia',   cat:'中式', name:'武俠勁裝',   icon:'⚔️', shirt:0xe8e4da, pants:0x4a4a55, accent:0x2b2f36, shape:'robe', hat:'bun'},
+  {id:'emperor', cat:'中式', name:'龍袍',       icon:'🐉', shirt:0xd9a441, pants:0xa83226, accent:0xa83226, shape:'robe', hat:'bun'},
+];
+const OUTFIT_IDS = new Set(OUTFITS.map(o=>o.id));
+const outfitById = id => OUTFITS.find(o=>o.id===id) || OUTFITS[0];
 
 // ---------- state ----------
 const S = {
   started:false, name:'云卿', room:'HOME417',
   hp:100, hunger:100, day:1, time:8, // time = hour 0-24
-  inv:{wood:12,stone:6,fish:0,meat:0,grilledFish:0,stew:0,berry:2,hide:0},
-  weapon:'bow', buildMode:false, buildSel:'floor', buildRot:0,
+  inv:{wood:20,stone:10,iron:6,ammo:24,fish:0,meat:0,grilledFish:0,stew:0,berry:2,hide:0},
+  weapon:'bow', weapons:['bow'], outfit:'tee',
+  buildMode:false, buildSel:'floor', buildRot:0,
   vehicle:null, fishing:false, muted:false, partnerAI:true,
+  camMode:'third', fuel:100, headlights:null, indicator:0,
 };
 // ---- save data (local always; cloud when logged in) ----
 // Local save is written immediately on every change and is NEVER deleted
@@ -42,10 +98,19 @@ try{
     // v1 saves had no version/updatedAt: migrate in place, keep everything.
     localSave = { version:SAVE_VERSION, updatedAt:sv.updatedAt||0, name:sv.name||'',
       room:sv.room||'', inv:sv.inv||{}, hp:sv.hp??100, hunger:sv.hunger??100,
-      day:sv.day||1, time:sv.time??8, weapon:sv.weapon||'bow',
+      day:sv.day||1, time:sv.time??8,
+      weapon:sv.weapon==='gun'?'rifle':(WEAPONS[sv.weapon]?sv.weapon:'bow'),
+      weapons:Array.isArray(sv.weapons)?sv.weapons.filter(w=>WEAPONS[w]):[],
+      outfit:OUTFIT_IDS.has(sv.outfit)?sv.outfit:'tee',
+      camMode:sv.camMode==='first'?'first':'third', fuel:sv.fuel??100,
       builds:sv.builds||[], pos:sv.pos||null };
+    if(sv.weapon==='gun'&&!localSave.weapons.includes('rifle')) localSave.weapons.push('rifle');
+    if(!localSave.weapons.includes('bow')) localSave.weapons.unshift('bow');
+    if(!localSave.weapons.includes(localSave.weapon)) localSave.weapons.push(localSave.weapon);
     Object.assign(S.inv, localSave.inv); S.hp=localSave.hp; S.hunger=localSave.hunger;
     S.day=localSave.day; S.time=localSave.time; S.weapon=localSave.weapon;
+    S.weapons=localSave.weapons; S.outfit=localSave.outfit;
+    S.camMode=localSave.camMode; S.fuel=localSave.fuel;
     if(localSave.name) S.name=localSave.name;
     if(localSave.room) S.room=localSave.room;
     S.savedBuilds=localSave.builds; S.savedPos=localSave.pos;
@@ -54,6 +119,7 @@ try{
 function collectSave(updatedAt=Date.now()){
   return { version:SAVE_VERSION, updatedAt, name:S.name, room:S.room,
     inv:{...S.inv}, hp:S.hp, hunger:S.hunger, day:S.day, time:S.time, weapon:S.weapon,
+    weapons:[...S.weapons], outfit:S.outfit, camMode:S.camMode, fuel:Math.round(S.fuel),
     builds:(typeof placed!=='undefined'?placed:[]).map(p=>({type:p.type,
       x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:p.rot})),
     pos:(typeof player!=='undefined'&&player)
@@ -79,7 +145,10 @@ function mergeSaves(a,b){
     .map(x=>[key(x),x])).values()].slice(0,500);
   const inv={};
   for(const k of Object.keys(S.inv)) inv[k]=Math.max(a.inv?.[k]||0,b.inv?.[k]||0);
-  return { ...newest, version:SAVE_VERSION, inv, builds,
+  const weapons=[...new Set([...(a.weapons||[]),...(b.weapons||[]),'bow'])]
+    .filter(w=>WEAPONS[w]);
+  return { ...newest, version:SAVE_VERSION, inv, builds, weapons,
+    outfit:OUTFIT_IDS.has(newest.outfit)?newest.outfit:'tee',
     day:Math.max(a.day||1,b.day||1),
     updatedAt:Math.max(a.updatedAt||0,b.updatedAt||0) };
 }
@@ -89,7 +158,12 @@ function applySaveData(sv){
   try{
     Object.assign(S.inv, sv.inv||{});
     S.hp=sv.hp??100; S.hunger=sv.hunger??100; S.day=sv.day||1;
-    S.time=sv.time??8; S.weapon=sv.weapon||'bow';
+    S.time=sv.time??8;
+    S.weapon=sv.weapon==='gun'?'rifle':(WEAPONS[sv.weapon]?sv.weapon:'bow');
+    S.weapons=[...new Set([...(sv.weapons||[]),'bow',S.weapon])].filter(w=>WEAPONS[w]);
+    S.outfit=OUTFIT_IDS.has(sv.outfit)?sv.outfit:'tee';
+    S.camMode=sv.camMode==='first'?'first':'third'; S.fuel=sv.fuel??100;
+    if(typeof player!=='undefined'&&player){ applyOutfit(player,S.outfit); setHeldWeapon(player,S.weapon); }
     if(sv.name){ S.name=sv.name; const el=$('playerName'); if(el) el.value=sv.name; }
     if(sv.room){ S.room=sv.room; const el=$('roomCode'); if(el) el.value=sv.room; }
     if(typeof placed!=='undefined'){
@@ -115,8 +189,8 @@ renderer.toneMappingExposure = 1.12;
 $('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xbfd9ea, 70, 230);
-const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, .1, 600);
+scene.fog = new THREE.Fog(0xbfd9ea, 95, 420); // 大地圖: fog hides far LOD pop-in
+const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, .1, 1100);
 
 const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x4a6b3a, .85); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe3b3, 2.4);
@@ -134,11 +208,11 @@ const skyMat = new THREE.ShaderMaterial({
   vertexShader:'varying vec3 vP; void main(){vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
   fragmentShader:'uniform vec3 top;uniform vec3 mid;uniform vec3 bot;varying vec3 vP;void main(){float h=normalize(vP).y;vec3 c=h>0.18?mix(mid,top,smoothstep(0.18,0.65,h)):mix(bot,mid,smoothstep(-0.08,0.18,h));gl_FragColor=vec4(c,1.0);}'
 });
-scene.add(new THREE.Mesh(new THREE.SphereGeometry(420,24,16), skyMat));
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(760,24,16), skyMat));
 // sun disc + stars
 const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(16,32), new THREE.MeshBasicMaterial({color:0xfff2c0,fog:false,transparent:true,opacity:.95}));
 scene.add(sunDisc);
-const starGeo = new THREE.BufferGeometry(); { const pts=[]; for(let i=0;i<900;i++){const a=rand(0,Math.PI*2),e=rand(.05,1.4),r=400;pts.push(Math.cos(a)*Math.cos(e)*r,Math.sin(e)*r,Math.sin(a)*Math.cos(e)*r);} starGeo.setAttribute('position',new THREE.Float32BufferAttribute(pts,3)); }
+const starGeo = new THREE.BufferGeometry(); { const pts=[]; for(let i=0;i<900;i++){const a=rand(0,Math.PI*2),e=rand(.05,1.4),r=720;pts.push(Math.cos(a)*Math.cos(e)*r,Math.sin(e)*r,Math.sin(a)*Math.cos(e)*r);} starGeo.setAttribute('position',new THREE.Float32BufferAttribute(pts,3)); }
 const stars = new THREE.Points(starGeo,new THREE.PointsMaterial({color:0xffffff,size:1.6,fog:false,transparent:true,opacity:0}));
 scene.add(stars);
 // clouds
@@ -146,29 +220,64 @@ const clouds=[];
 { const cm=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,opacity:.82,roughness:1});
   for(let i=0;i<16;i++){ const g=new THREE.Group(); const n=3+(Math.random()*3|0);
     for(let j=0;j<n;j++){ const s=new THREE.Mesh(new THREE.SphereGeometry(rand(3,7),10,8),cm); s.position.set(j*rand(3,5)-n*2,rand(-.6,.6),rand(-2,2)); s.scale.y=.45; g.add(s);}
-    g.position.set(rand(-180,180),rand(46,72),rand(-180,180)); scene.add(g); clouds.push(g);} }
+    g.position.set(rand(-330,330),rand(52,86),rand(-330,330)); scene.add(g); clouds.push(g);} }
+
+function noiseTexture(base,speck,n=2600,stripes=false){
+  const c=document.createElement('canvas'); c.width=c.height=256; const x=c.getContext('2d');
+  x.fillStyle=base; x.fillRect(0,0,256,256);
+  for(let i=0;i<n;i++){ x.fillStyle=speck[i%speck.length]; x.globalAlpha=.16+Math.random()*.3;
+    x.fillRect(Math.random()*256,Math.random()*256,1+Math.random()*3,1+Math.random()*3); }
+  if(stripes){ x.globalAlpha=.35; x.fillStyle='#5d3d22';
+    for(let y=0;y<256;y+=42) x.fillRect(0,y,256,3);
+    x.globalAlpha=.18; for(let i=0;i<60;i++){ x.fillRect(Math.random()*256,Math.random()*256,30+Math.random()*70,1.4); } }
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace; return t;
+}
+const grassTex=noiseTexture('#ffffff',['#cfe8c0','#9cc98a','#e8f2d8','#7fae6d']); grassTex.repeat.set(120,120);
+const woodTex=noiseTexture('#c99a63',['#a97a45','#e0b47e','#8a5f33'],1500,true);
 
 // ---------- terrain ----------
+const gauss=(x,z,cx,cz,r)=>Math.exp(-((x-cx)**2+(z-cz)**2)/(r*r));
 function groundH(x,z){
   const dLake = Math.hypot(x-LAKE.x,z-LAKE.z);
-  let h = Math.sin(x*.045)*Math.cos(z*.05)*2.2 + Math.sin(x*.013+2)*Math.cos(z*.017)*4.5;
+  const dPond = Math.hypot(x-POND.x,z-POND.z);
+  let h = Math.sin(x*.045)*Math.cos(z*.05)*2.2 + Math.sin(x*.013+2)*Math.cos(z*.017)*4.5
+        + Math.sin(x*.006-1)*Math.cos(z*.008+3)*5;
   const dCenter = Math.hypot(x,z);
   h *= clamp((dCenter-14)/40,.12,1);                       // flat home meadow
+  h += gauss(x,z,-52,-182,72)*17 + gauss(x,z,-118,-150,46)*10
+     + gauss(x,z,20,-210,52)*11;                           // 曙光丘陵
+  h += gauss(x,z,-150,-46,80)*3.2;                         // forest rise
+  h -= gauss(x,z,158,-96,70)*1.6;                          // flower meadow dip
+  const townD=Math.hypot(x-152,z-142);                     // flatten town
+  if(townD<62) h=THREE.MathUtils.lerp(1.2,h,clamp((townD-34)/28,0,1));
+  const meadowD=Math.hypot(x+38,z-168);
+  if(meadowD<66) h=THREE.MathUtils.lerp(.6,h,clamp((meadowD-38)/28,0,1));
   if(dLake<LAKE.r+9) h = THREE.MathUtils.lerp(-2.4,h,clamp((dLake-LAKE.r+4)/13,0,1)); // lake bowl
-  const edge = clamp((Math.hypot(x,z)-95)/35,0,1); h += edge*edge*13; // rim hills
+  if(dPond<POND.r+10) h = THREE.MathUtils.lerp(-2.2,h,clamp((dPond-POND.r+4)/14,0,1)); // 蘆葦湖
+  const edge = clamp((Math.hypot(x,z)-238)/42,0,1); h += edge*edge*20; // rim mountains
   return h;
 }
 {
-  const geo = new THREE.PlaneGeometry(300,300,110,110); geo.rotateX(-Math.PI/2);
+  const geo = new THREE.PlaneGeometry(640,640,150,150); geo.rotateX(-Math.PI/2);
   const pos = geo.attributes.position, colors=[];
   const cGrass=new THREE.Color(0x5d9c46),cGrass2=new THREE.Color(0x7cb45a),cSand=new THREE.Color(0xd9c08a),
-        cRock=new THREE.Color(0x8a8d90),cDeep=new THREE.Color(0x3f6b35), tmp=new THREE.Color();
+        cRock=new THREE.Color(0x8a8d90),cDeep=new THREE.Color(0x3f6b35),
+        cForest=new THREE.Color(0x2e6b38),cFlower=new THREE.Color(0x9cc46a),
+        cPink=new THREE.Color(0xe8a0c0),cTown=new THREE.Color(0xb8a888),
+        cMeadow=new THREE.Color(0xa8bc62), tmp=new THREE.Color();
   for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),z=pos.getZ(i),h=groundH(x,z); pos.setY(i,h);
-    const dLake=Math.hypot(x-LAKE.x,z-LAKE.z);
-    if(h<.35&&dLake<LAKE.r+7) tmp.copy(cSand);
-    else if(h>10.5) tmp.copy(cRock);
-    else tmp.copy(cGrass).lerp(cGrass2, (Math.sin(x*1.7+z*2.3)+1)/2).lerp(cDeep,clamp(h/8,0,.5));
+    const dLake=Math.hypot(x-LAKE.x,z-LAKE.z), dPond=Math.hypot(x-POND.x,z-POND.z);
+    if(h<.35&&(dLake<LAKE.r+7||dPond<POND.r+7)) tmp.copy(cSand);
+    else if(h>13) tmp.copy(cRock);
+    else {
+      tmp.copy(cGrass).lerp(cGrass2, (Math.sin(x*1.7+z*2.3)+1)/2).lerp(cDeep,clamp(h/9,0,.5));
+      tmp.lerp(cForest, gauss(x,z,-150,-46,74)*.75);
+      tmp.lerp(cFlower, gauss(x,z,158,-96,68)*.7);
+      if(gauss(x,z,158,-96,60)>.35&&Math.sin(x*2.6)*Math.cos(z*2.9)>.55) tmp.lerp(cPink,.55);
+      tmp.lerp(cTown, gauss(x,z,152,142,54)*.8);
+      tmp.lerp(cMeadow, gauss(x,z,-38,168,60)*.65);
+    }
     colors.push(tmp.r,tmp.g,tmp.b);
   }
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3)); geo.computeVertexNormals();
@@ -179,6 +288,8 @@ function groundH(x,z){
 const water = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r+3.5,48),
   new THREE.MeshPhysicalMaterial({color:0x2e7fb8,transparent:true,opacity:.72,roughness:.12,metalness:.1}));
 water.rotation.x=-Math.PI/2; water.position.set(LAKE.x,.12,LAKE.z); water.receiveShadow=true; scene.add(water);
+const pondWater = water.clone(); pondWater.scale.setScalar((POND.r+3.5)/(LAKE.r+3.5));
+pondWater.position.set(POND.x,.1,POND.z); scene.add(pondWater);
 // road: oval loop of asphalt segments
 const roadPts=[];
 for(let i=0;i<72;i++){ const a=i/72*Math.PI*2; roadPts.push(new THREE.Vector3(Math.cos(a)*62,0,Math.sin(a)*52)); }
@@ -194,21 +305,101 @@ for(let i=0;i<72;i++){ const a=i/72*Math.PI*2; roadPts.push(new THREE.Vector3(Ma
       dash.position.copy(seg.position); dash.position.y+=.02; dash.rotation.copy(seg.rotation); scene.add(dash); }
   }
 }
-function nearRoad(x,z){ return roadPts.some(p=>Math.hypot(p.x-x,p.z-z)<5); }
+// Inter-zone roads: home <-> every zone, so driving/riding tours the map.
+const ROAD_LINES=[
+  [[52,18],[104,74],[146,128]],          // home -> 小鎮遺跡
+  [[-52,-14],[-104,-32],[-142,-44]],     // home -> 霧松森林
+  [[-18,-52],[-38,-118],[-50,-168]],     // home -> 曙光丘陵
+  [[54,-30],[108,-64],[148,-88]],        // home -> 花海草原
+  [[-46,38],[-108,84],[-152,116]],       // home -> 蘆葦湖
+  [[-8,54],[-24,112],[-36,154]],         // home -> 南邊牧場
+  [[-142,-44],[-104,-118],[-58,-168]],   // forest -> hills
+  [[148,-88],[162,10],[154,124]],        // flower -> town (east coast road)
+  [[-152,116],[-104,150],[-48,162]],     // pond -> meadow
+];
+{
+  const roadMat=new THREE.MeshStandardMaterial({color:0x454a52,roughness:.92});
+  const lineMat=new THREE.MeshBasicMaterial({color:0xf5d76e});
+  const segGeo=new THREE.BoxGeometry(5.6,.09,1); // scaled per segment (shared geo)
+  const dashGeo=new THREE.BoxGeometry(.28,.1,1.7);
+  for(const line of ROAD_LINES){
+    for(let sIdx=0;sIdx<line.length-1;sIdx++){
+      const [ax,az]=line[sIdx],[bx,bz]=line[sIdx+1];
+      const steps=Math.ceil(Math.hypot(bx-ax,bz-az)/6);
+      for(let i=0;i<steps;i++){
+        const x=ax+(bx-ax)*(i+.5)/steps, z=az+(bz-az)*(i+.5)/steps;
+        const seg=new THREE.Mesh(segGeo,roadMat);
+        seg.scale.z=Math.hypot(bx-ax,bz-az)/steps+.5;
+        seg.position.set(x,groundH(x,z)+.08,z);
+        seg.rotation.y=Math.atan2(bx-ax,bz-az);
+        seg.receiveShadow=true; scene.add(seg);
+        roadPts.push(new THREE.Vector3(x,0,z));
+        if(i%2===0){ const dash=new THREE.Mesh(dashGeo,lineMat);
+          dash.position.set(x,groundH(x,z)+.13,z); dash.rotation.y=seg.rotation.y; scene.add(dash); }
+      }
+    }
+  }
+}
+// 高速公路大環線 (ETS-style long loop) + connectors to the inner ring.
+const HIGHWAY=[];
+for(let i=0;i<140;i++){ const a=i/140*Math.PI*2;
+  HIGHWAY.push([Math.cos(a)*212,Math.sin(a)*196]); }
+{
+  const roadMat=new THREE.MeshStandardMaterial({color:0x33373e,roughness:.9});
+  const lineMat=new THREE.MeshBasicMaterial({color:0xffffff});
+  const segGeo=new THREE.BoxGeometry(8.6,.1,1);
+  const dashGeo=new THREE.BoxGeometry(.3,.11,2.2);
+  const drawSeg=(ax,az,bx,bz,width)=>{
+    const len=Math.hypot(bx-ax,bz-az);
+    const seg=new THREE.Mesh(segGeo,roadMat);
+    seg.scale.set(width/8.6,1,len+.6);
+    const mx=(ax+bx)/2,mz=(az+bz)/2;
+    seg.position.set(mx,groundH(mx,mz)+.09,mz);
+    seg.rotation.y=Math.atan2(bx-ax,bz-az);
+    seg.receiveShadow=true; scene.add(seg);
+    roadPts.push(new THREE.Vector3(mx,0,mz));
+  };
+  for(let i=0;i<HIGHWAY.length;i++){
+    const [ax,az]=HIGHWAY[i],[bx,bz]=HIGHWAY[(i+1)%HIGHWAY.length];
+    drawSeg(ax,az,bx,bz,8.6);
+    if(i%2===0){ const dash=new THREE.Mesh(dashGeo,lineMat);
+      dash.position.set(ax,groundH(ax,az)+.15,az);
+      dash.rotation.y=Math.atan2(bx-ax,bz-az); scene.add(dash); }
+  }
+  // connectors: inner ring -> highway (E/W/N/S)
+  for(const line of [[[62,0],[130,-6],[206,-4]],[[-62,0],[-132,10],[-206,6]],
+                     [[0,-52],[-8,-126],[-4,-192]],[[6,52],[14,128],[8,192]]]){
+    for(let i=0;i<line.length-1;i++) drawSeg(...line[i],...line[i+1],7);
+  }
+  // guardrail posts + streetlights along highway (instanced, cheap)
+  const postI=new THREE.InstancedMesh(new THREE.BoxGeometry(.16,.75,.16),
+    new THREE.MeshStandardMaterial({color:0xb9c2cc,metalness:.6,roughness:.4}),HIGHWAY.length*2);
+  const poleI=new THREE.InstancedMesh(new THREE.CylinderGeometry(.07,.09,5.6,6),
+    new THREE.MeshStandardMaterial({color:0x4a5568,metalness:.6,roughness:.5}),70);
+  const headI=new THREE.InstancedMesh(new THREE.BoxGeometry(.9,.14,.3),
+    new THREE.MeshBasicMaterial({color:0xffe9b0}),70);
+  const m4=new THREE.Matrix4(); let pi=0,li=0;
+  HIGHWAY.forEach(([x,z],i)=>{
+    const [nx,nz]=HIGHWAY[(i+1)%HIGHWAY.length];
+    const ang=Math.atan2(nx-x,nz-z), px=Math.cos(ang), pz=-Math.sin(ang);
+    for(const side of [-4.6,4.6]){
+      m4.makeRotationY(ang); m4.setPosition(x+px*side,groundH(x+px*side,z+pz*side)+.4,z+pz*side);
+      postI.setMatrixAt(pi++,m4);
+    }
+    if(i%2===0&&li<70){
+      const lx=x+px*5.4,lz=z+pz*5.4,ly=groundH(lx,lz);
+      m4.identity(); m4.setPosition(lx,ly+2.8,lz); poleI.setMatrixAt(li,m4);
+      m4.makeRotationY(ang); m4.setPosition(lx-px*.5,ly+5.6,lz-pz*.5); headI.setMatrixAt(li,m4);
+      li++;
+    }
+  });
+  poleI.count=headI.count=li;
+  scene.add(postI,poleI,headI);
+}
+const GAS_STATIONS=[{x:24,z:-16,name:'湖邊加油站'},{x:138,z:118,name:'小鎮加油站'}];
+function nearRoad(x,z){ return roadPts.some(p=>Math.hypot(p.x-x,p.z-z)<6); }
 
 // ---------- materials / builders ----------
-function noiseTexture(base,speck,n=2600,stripes=false){
-  const c=document.createElement('canvas'); c.width=c.height=256; const x=c.getContext('2d');
-  x.fillStyle=base; x.fillRect(0,0,256,256);
-  for(let i=0;i<n;i++){ x.fillStyle=speck[i%speck.length]; x.globalAlpha=.16+Math.random()*.3;
-    x.fillRect(Math.random()*256,Math.random()*256,1+Math.random()*3,1+Math.random()*3); }
-  if(stripes){ x.globalAlpha=.35; x.fillStyle='#5d3d22';
-    for(let y=0;y<256;y+=42) x.fillRect(0,y,256,3);
-    x.globalAlpha=.18; for(let i=0;i<60;i++){ x.fillRect(Math.random()*256,Math.random()*256,30+Math.random()*70,1.4); } }
-  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace; return t;
-}
-const grassTex=noiseTexture('#ffffff',['#cfe8c0','#9cc98a','#e8f2d8','#7fae6d']); grassTex.repeat.set(46,46);
-const woodTex=noiseTexture('#c99a63',['#a97a45','#e0b47e','#8a5f33'],1500,true);
 const M = {
   wood:new THREE.MeshStandardMaterial({color:0xb98a58,map:woodTex,roughness:.85}),
   woodDark:new THREE.MeshStandardMaterial({color:0x5d3d22,roughness:.9}),
@@ -242,27 +433,69 @@ function makeRock(x,z){
   g.position.set(x,groundH(x,z),z); scene.add(g);
   harvestables.push({kind:'rock',group:g,hp:3,r:1.2*s});
 }
-for(let i=0;i<170;i++){
-  const a=rand(0,Math.PI*2), d=rand(18,104), x=Math.cos(a)*d, z=Math.sin(a)*d;
-  if(Math.hypot(x-LAKE.x,z-LAKE.z)<LAKE.r+5||nearRoad(x,z)) continue;
-  makeTree(x,z);
+// Harvestable trees/rocks spread over the whole big map (denser in forest/hills).
+function scatterPos(cx,cz,r){ const a=rand(0,6.28),d=Math.sqrt(Math.random())*r;
+  return [cx+Math.cos(a)*d, cz+Math.sin(a)*d]; }
+function clearOfWaterRoad(x,z){
+  return Math.hypot(x-LAKE.x,z-LAKE.z)>LAKE.r+5 && Math.hypot(x-POND.x,z-POND.z)>POND.r+5
+    && !nearRoad(x,z) && Math.hypot(x,z)<WORLD_R-8;
 }
-for(let i=0;i<46;i++){
-  const a=rand(0,Math.PI*2), d=rand(15,102), x=Math.cos(a)*d, z=Math.sin(a)*d;
-  if(Math.hypot(x-LAKE.x,z-LAKE.z)<LAKE.r+2||nearRoad(x,z)) continue;
-  makeRock(x,z);
+for(const [cx,cz,r,n] of [[0,0,96,52],[-150,-46,68,64],[158,-96,58,20],[-52,-182,66,26],
+    [-168,128,50,22],[-38,168,56,18],[152,142,48,10]]){
+  for(let i=0;i<n;i++){ const [x,z]=scatterPos(cx,cz,r); if(clearOfWaterRoad(x,z)) makeTree(x,z); }
+}
+for(const [cx,cz,r,n] of [[0,0,96,22],[-52,-182,68,30],[-150,-46,62,14],[152,142,50,12],[158,-96,54,8]]){
+  for(let i=0;i<n;i++){ const [x,z]=scatterPos(cx,cz,r); if(clearOfWaterRoad(x,z)) makeRock(x,z); }
+}
+// Scrap piles (廢鐵): abundant iron for 造槍, esp. in town ruins. Easy on purpose.
+function makeScrap(x,z){
+  const g=new THREE.Group();
+  const rust=new THREE.MeshStandardMaterial({color:0x9a5a34,roughness:.7,metalness:.45});
+  const steel=new THREE.MeshStandardMaterial({color:0x8d99a6,roughness:.45,metalness:.7});
+  g.add(box(1.15,.5,.8,rust,0,.3,0));
+  const pipe=cyl(.13,.13,1.5,steel,.2,.62,.1,8); pipe.rotation.z=Math.PI/2.3; g.add(pipe);
+  const sheet=box(.9,.07,.7,steel,-.3,.68,-.15); sheet.rotation.set(.4,.5,.2); g.add(sheet);
+  g.add(cyl(.3,.3,.55,rust,.55,.3,.35,10)); // barrel
+  g.position.set(x,groundH(x,z),z); g.rotation.y=rand(0,6.28); scene.add(g);
+  harvestables.push({kind:'scrap',group:g,hp:3,r:1.25});
+}
+for(const [cx,cz,r,n] of [[152,142,46,26],[0,0,80,10],[-150,-46,58,6],[-52,-182,58,8]]){
+  for(let i=0;i<n;i++){ const [x,z]=scatterPos(cx,cz,r); if(clearOfWaterRoad(x,z)) makeScrap(x,z); }
+}
+// Decorative forest via InstancedMesh (mobile perf): hundreds of trees, 3 draw calls.
+{
+  const spots=[];
+  const addSpots=(cx,cz,r,n)=>{ for(let i=0;i<n;i++){ const [x,z]=scatterPos(cx,cz,r);
+    if(clearOfWaterRoad(x,z)) spots.push([x,z,rand(.9,1.9)]); } };
+  addSpots(-150,-46,76,330); addSpots(-52,-182,72,150); addSpots(0,0,110,90);
+  addSpots(-168,128,56,80); addSpots(158,-96,62,50); addSpots(-38,168,60,45);
+  const trunkI=new THREE.InstancedMesh(new THREE.CylinderGeometry(.17,.28,2.4,6),M.trunk,spots.length);
+  const coneI=new THREE.InstancedMesh(new THREE.ConeGeometry(1.75,4.6,8),M.leaf,spots.length);
+  const ballI=new THREE.InstancedMesh(new THREE.SphereGeometry(1.6,9,7),M.leaf2,spots.length);
+  const m4=new THREE.Matrix4(), q=new THREE.Quaternion(), e=new THREE.Euler(), v=new THREE.Vector3(), sc=new THREE.Vector3();
+  let ci=0,bi=0;
+  spots.forEach(([x,z,k],i)=>{
+    const y=groundH(x,z);
+    e.set(0,rand(0,6.28),0); q.setFromEuler(e);
+    m4.compose(v.set(x,y+1.2*k,z),q,sc.set(k,k,k)); trunkI.setMatrixAt(i,m4);
+    if(i%2===0){ m4.compose(v.set(x,y+4.3*k,z),q,sc.set(k,k,k)); coneI.setMatrixAt(ci++,m4); }
+    else { m4.compose(v.set(x,y+3.7*k,z),q,sc.set(k,k*1.05,k)); ballI.setMatrixAt(bi++,m4); }
+  });
+  coneI.count=ci; ballI.count=bi;
+  trunkI.castShadow=coneI.castShadow=ballI.castShadow=true;
+  scene.add(trunkI,coneI,ballI);
 }
 // grass tufts + flowers
 {
   const gm=new THREE.MeshStandardMaterial({color:0x69b84e,roughness:1});
-  const inst=new THREE.InstancedMesh(new THREE.ConeGeometry(.13,.34,5),gm,700);
+  const inst=new THREE.InstancedMesh(new THREE.ConeGeometry(.13,.34,5),gm,1600);
   const m4=new THREE.Matrix4(); let n=0;
-  while(n<700){ const a=rand(0,6.28),d=rand(4,100),x=Math.cos(a)*d,z=Math.sin(a)*d;
-    if(Math.hypot(x-LAKE.x,z-LAKE.z)<LAKE.r) continue;
+  while(n<1600){ const a=rand(0,6.28),d=rand(4,248),x=Math.cos(a)*d,z=Math.sin(a)*d;
+    if(Math.hypot(x-LAKE.x,z-LAKE.z)<LAKE.r||Math.hypot(x-POND.x,z-POND.z)<POND.r) continue;
     m4.makeRotationY(rand(0,6)); m4.setPosition(x,groundH(x,z)+.22,z); inst.setMatrixAt(n++,m4); }
   scene.add(inst);
   const fm=[0xff7eb6,0xffd166,0xffffff,0xc39bff].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.6}));
-  for(let i=0;i<90;i++){ const a=rand(0,6.28),d=rand(5,70),x=Math.cos(a)*d,z=Math.sin(a)*d;
+  for(let i=0;i<170;i++){ const [x,z]=i<110?scatterPos(158,-96,58):scatterPos(0,0,80);
     if(Math.hypot(x-LAKE.x,z-LAKE.z)<LAKE.r+2) continue;
     const f=sph(.07,fm[i%4],x,groundH(x,z)+.32,z); f.castShadow=false; scene.add(f); }
 }
@@ -293,6 +526,134 @@ let fireLight, flames=[];
   scene.add(dock);
 }
 
+// ---------- landmarks: 小鎮遺跡 / 風車 / 燈塔 / 路牌 / 工作台 ----------
+function makeHouse(x,z,rot,wallColor,roofColor,broken=false){
+  const g=new THREE.Group();
+  const wallM=new THREE.MeshStandardMaterial({color:wallColor,roughness:.9});
+  const roofM=new THREE.MeshStandardMaterial({color:roofColor,roughness:.8});
+  g.add(box(6,.3,5,M.stone,0,.15,0));
+  g.add(box(6,broken?1.7:3.1,.25,wallM,0,(broken?1.7:3.1)/2+.3,-2.4));
+  g.add(box(6,broken?1.1:3.1,.25,wallM,0,(broken?1.1:3.1)/2+.3,2.4));
+  g.add(box(.25,3.1,5,wallM,-2.9,1.85,0));
+  if(!broken) g.add(box(.25,3.1,5,wallM,2.9,1.85,0));
+  else g.add(box(.25,1.4,2.6,wallM,2.9,1,-1.1));
+  if(!broken){
+    const roof=new THREE.Mesh(new THREE.CylinderGeometry(3.4,3.4,6.8,3,1),roofM);
+    roof.rotation.z=Math.PI/2; roof.rotation.y=Math.PI/2; roof.scale.set(1,1,.55);
+    roof.position.y=4.15; roof.castShadow=true; g.add(roof);
+    g.add(box(1.1,2.1,.12,M.woodDark,0,1.35,2.55));
+    [-1.9,1.9].forEach(wx=>{ const win=box(1.05,1.05,.08,M.glass,wx,2,2.55); g.add(win); });
+    g.add(box(.55,1.3,.55,M.stone,1.9,4.6,-1)); // chimney
+  } else {
+    const beam=box(5.6,.22,.22,M.woodDark,0,2.5,0); beam.rotation.z=.16; g.add(beam);
+    g.add(box(1.4,.8,1.1,M.stone,-1.4,.55,.8));
+  }
+  g.position.set(x,groundH(x,z),z); g.rotation.y=rot; scene.add(g);
+  return g;
+}
+{ // town: intact houses + ruins around a plaza
+  const cols=[[0xe8dcc4,0x9c4038],[0xd8e2ea,0x4a6b8a],[0xf0e0c8,0x7a5a3a],[0xe2d4e8,0x6b4a8a]];
+  const spots=[[136,124,.4],[164,122,-.5],[172,146,1.2],[140,160,2.6],[164,164,3.4],[128,142,1.6]];
+  spots.forEach(([x,z,r],i)=>makeHouse(x,z,r,cols[i%4][0],cols[i%4][1],i>=4));
+  // church / bell tower landmark
+  const tower=new THREE.Group();
+  tower.add(box(3.4,11,3.4,new THREE.MeshStandardMaterial({color:0xd8cfc0,roughness:.9}),0,5.5,0));
+  const spire=new THREE.Mesh(new THREE.ConeGeometry(2.7,4.6,4),
+    new THREE.MeshStandardMaterial({color:0x4a6b8a,roughness:.7}));
+  spire.position.y=13.2; spire.rotation.y=Math.PI/4; spire.castShadow=true; tower.add(spire);
+  tower.add(box(1.3,2,.15,M.glass,0,8.6,1.75));
+  tower.add(sph(.55,new THREE.MeshStandardMaterial({color:0xd9a441,metalness:.7,roughness:.35}),0,10.6,0));
+  tower.position.set(152,groundH(152,132),132); scene.add(tower);
+  // plaza fountain + benches
+  const fount=new THREE.Group();
+  fount.add(cyl(2.6,2.9,.7,M.stone,0,.35,0,18));
+  const fw=cyl(2.35,2.35,.16,new THREE.MeshPhysicalMaterial({color:0x3d9cc4,transparent:true,opacity:.8,roughness:.15}),0,.72,0,18);
+  fount.add(fw); fount.add(cyl(.28,.4,1.7,M.stone,0,1.2,0,10));
+  fount.position.set(152,groundH(152,146),146); scene.add(fount);
+}
+{ // windmill on flower meadow
+  const g=new THREE.Group();
+  g.add(cyl(1.7,2.5,8.5,M.white,0,4.25,0,12));
+  const cap=new THREE.Mesh(new THREE.ConeGeometry(2.1,2.4,12),M.roof);
+  cap.position.y=9.6; cap.castShadow=true; g.add(cap);
+  const blades=new THREE.Group(); blades.position.set(0,8.3,2.1);
+  for(let i=0;i<4;i++){ const b=box(.85,4.6,.08,M.plank,0,2.3,0);
+    const holder=new THREE.Group(); holder.rotation.z=i*Math.PI/2; holder.add(b); blades.add(holder); }
+  g.add(blades); g.userData.blades=blades;
+  g.position.set(172,groundH(172,-108),-108); g.rotation.y=-.5; scene.add(g);
+  window.__windmill=blades;
+}
+{ // lighthouse by 蘆葦湖
+  const g=new THREE.Group();
+  for(let i=0;i<5;i++) g.add(cyl(1.55-i*.13,1.68-i*.13,2.2,
+    new THREE.MeshStandardMaterial({color:i%2?0xc23b3b:0xf2f0ea,roughness:.7}),0,1.1+i*2.2,0,14));
+  g.add(cyl(1.05,1.05,1.3,M.glass,0,11.7,0,12));
+  const cap=new THREE.Mesh(new THREE.ConeGeometry(1.45,1.5,12),M.woodDark);
+  cap.position.y=13.1; cap.castShadow=true; g.add(cap);
+  const beam=new THREE.PointLight(0xffe9b0,0,60,1.4); beam.position.y=11.7; g.add(beam);
+  g.userData.beam=beam;
+  g.position.set(-146,groundH(-146,108),108); scene.add(g);
+  window.__lighthouse=beam;
+}
+{ // meadow fences + hay bales (南邊牧場)
+  const fenceM=M.wood;
+  for(let i=0;i<26;i++){ const x=-72+i*2.7; if(i%7===3) continue;
+    scene.add(box(.14,1.05,.14,fenceM,x,groundH(x,146)+.5,146)); }
+  scene.add(box(70,.12,.1,fenceM,-38,groundH(-38,146)+.82,146));
+  const hayM=new THREE.MeshStandardMaterial({color:0xd9b95c,roughness:1});
+  [[-58,178],[-20,186],[-44,158],[2,172]].forEach(([x,z])=>{
+    const hay=cyl(.85,.85,1.3,hayM,x,groundH(x,z)+.85,z,12); hay.rotation.z=Math.PI/2; scene.add(hay); });
+}
+// signposts at road junctions
+function signpost(x,z,text){
+  const g=new THREE.Group();
+  g.add(cyl(.07,.09,2.1,M.woodDark,0,1.05,0,7));
+  const board=box(1.7,.42,.07,M.plank,0,1.8,0); g.add(board);
+  g.position.set(x,groundH(x,z),z); g.rotation.y=rand(0,6.28); scene.add(g);
+  const label=nameSprite(text,'#ffe9b8'); label.position.y=2.75; label.scale.set(2.6,.65,1); g.add(label);
+}
+// workbenches （造槍）: physical bench + tools
+function makeBench(x,z,rot){
+  const g=new THREE.Group();
+  g.add(box(2.3,.14,1.05,M.plank,0,.92,0));
+  [[-1,-.42],[1,-.42],[-1,.42],[1,.42]].forEach(([lx,lz])=>g.add(box(.12,.92,.12,M.woodDark,lx,.46,lz)));
+  g.add(box(2.1,.5,.9,new THREE.MeshStandardMaterial({color:0x4a5568,roughness:.6,metalness:.4}),0,.55,0));
+  const gunProp=box(.08,.12,1.15,new THREE.MeshStandardMaterial({color:0x2b2f36,metalness:.6,roughness:.4}),-.35,1.06,0);
+  gunProp.rotation.y=.35; g.add(gunProp);
+  g.add(box(.5,.16,.34,new THREE.MeshStandardMaterial({color:0x9a5a34,metalness:.5,roughness:.5}),.65,1.07,.15));
+  const lampArm=cyl(.035,.035,.95,M.woodDark,-1,1.45,-.4,6); lampArm.rotation.z=.5; g.add(lampArm);
+  g.add(sph(.14,new THREE.MeshBasicMaterial({color:0xffd98a}),-.72,1.9,-.4));
+  const pl=new THREE.PointLight(0xffc978,6,10,1.8); pl.position.set(-.72,1.95,-.4); g.add(pl);
+  g.position.set(x,groundH(x,z),z); g.rotation.y=rot; scene.add(g);
+  const label=nameSprite('🔫 工作台','#ffd98a'); label.position.y=2.7; g.add(label);
+}
+BENCHES.forEach((b,i)=>makeBench(b.x,b.z,i?2.4:-.6));
+// 加油站: canopy + pumps + sign (refuel with E, free & easy)
+for(const gs of GAS_STATIONS){
+  const g=new THREE.Group();
+  g.add(box(11,.35,8,new THREE.MeshStandardMaterial({color:0xe8eef4,roughness:.5}),0,4.6,0));
+  g.add(box(11.2,.5,8.2,new THREE.MeshStandardMaterial({color:0xc23b3b,roughness:.6}),0,4.35,0));
+  [[-4.8,-3.2],[4.8,-3.2],[-4.8,3.2],[4.8,3.2]].forEach(([x,z])=>g.add(cyl(.14,.14,4.4,M.stone,x,2.2,z,8)));
+  [-2.6,0,2.6].forEach(x=>{
+    g.add(box(.75,1.35,.55,new THREE.MeshStandardMaterial({color:0xf2f0ea,roughness:.5}),x,.68,0));
+    g.add(box(.55,.5,.06,new THREE.MeshBasicMaterial({color:0x9fe8ff}),x,.95,.3));
+    g.add(box(.55,.22,.06,new THREE.MeshBasicMaterial({color:0xffd166}),x,.5,.3));
+  });
+  g.add(box(5,2.9,3.6,new THREE.MeshStandardMaterial({color:0xd8e2ea,roughness:.85}),0,1.45,-6.4));
+  g.add(box(4.4,1.5,.1,M.glass,0,1.6,-4.55));
+  const sign=nameSprite('⛽ '+gs.name,'#ffd98a'); sign.position.y=6.1; sign.scale.set(3.4,.85,1); g.add(sign);
+  const pl=new THREE.PointLight(0xfff2d8,10,18,1.6); pl.position.y=4.1; g.add(pl);
+  g.position.set(gs.x,groundH(gs.x,gs.z),gs.z); g.rotation.y=gs.x>100?2.2:-.4; scene.add(g);
+}
+// highway signs
+for(const [x,z,t] of [[206,-4,'🛣️ 高速公路'],[-206,6,'🛣️ 高速公路'],[-4,-192,'🛣️ 高速公路'],[8,192,'🛣️ 高速公路']]){
+  const g=new THREE.Group();
+  g.add(cyl(.09,.11,3.4,M.stone,-1.4,1.7,0,7)); g.add(cyl(.09,.11,3.4,M.stone,1.4,1.7,0,7));
+  g.add(box(4.4,1.15,.12,new THREE.MeshStandardMaterial({color:0x14665a,roughness:.6}),0,3.6,0));
+  const label=nameSprite(t,'#ffffff'); label.position.set(0,3.62,.12); label.scale.set(3.8,.95,1); g.add(label);
+  g.position.set(x,groundH(x,z),z); g.rotation.y=Math.atan2(-x,-z); scene.add(g);
+}
+
 // ---------- characters ----------
 function makePerson({skin=0xf2c49b,shirt=0x2e6fb7,pants=0x33415c,hair=0x2b2118,longHair=false}={}){
   const g=new THREE.Group();
@@ -300,27 +661,110 @@ function makePerson({skin=0xf2c49b,shirt=0x2e6fb7,pants=0x33415c,hair=0x2b2118,l
   const mShirt=new THREE.MeshStandardMaterial({color:shirt,roughness:.8});
   const mPants=new THREE.MeshStandardMaterial({color:pants,roughness:.85});
   const mHair=new THREE.MeshStandardMaterial({color:hair,roughness:.9});
-  const torso=box(.52,.72,.3,mShirt,0,1.12,0); torso.geometry.translate(0,0,0); g.add(torso);
+  const torso=box(.52,.72,.3,mShirt,0,1.12,0); g.add(torso);
   g.add(sph(.27,mSkin,0,1.78,0));
   const hairTop=sph(.285,mHair,0,1.86,-.04); hairTop.scale.set(1,.82,1); g.add(hairTop);
-  if(longHair) g.add(box(.42,.72,.14,mHair,0,1.42,-.24));
+  const longHairMesh=box(.42,.72,.14,mHair,0,1.42,-.24);
+  longHairMesh.visible=longHair; g.add(longHairMesh);
+  const outfitGroup=new THREE.Group(); g.add(outfitGroup); // skirt/robe/hat rebuilt per outfit
   const mkLimb=(x,y,mat,len,r)=>{ const pivot=new THREE.Group(); pivot.position.set(x,y,0);
     const limb=cyl(r,r*.85,len,mat,0,-len/2,0,8); pivot.add(limb); g.add(pivot); return pivot; };
   const armL=mkLimb(-.34,1.42,mShirt,.68,.09), armR=mkLimb(.34,1.42,mShirt,.68,.09);
+  const armMeshL=armL.children[0], armMeshR=armR.children[0];
   armL.add(sph(.09,mSkin,0,-.7,0)); armR.add(sph(.09,mSkin,0,-.7,0));
   const legL=mkLimb(-.15,.78,mPants,.78,.11), legR=mkLimb(.15,.78,mPants,.78,.11);
+  const legMeshL=legL.children[0], legMeshR=legR.children[0];
   // held weapon (bow / gun toggled)
   const bow=new THREE.Group();
   const arc=new THREE.Mesh(new THREE.TorusGeometry(.42,.028,6,20,Math.PI*1.15),M.woodDark);
   arc.rotation.z=Math.PI*.92; bow.add(arc);
   const string=new THREE.Mesh(new THREE.CylinderGeometry(.006,.006,.78,4),M.white); string.position.x=.1; bow.add(string);
   bow.position.set(0,-.68,.12); bow.rotation.x=.4; armR.add(bow);
-  const gun=new THREE.Group();
-  gun.add(box(.07,.11,.72,new THREE.MeshStandardMaterial({color:0x2b2f36,roughness:.4,metalness:.6}),0,0,.2));
-  gun.add(box(.06,.16,.3,M.woodDark,0,-.08,-.12));
-  gun.position.set(0,-.68,.1); gun.rotation.x=Math.PI/2.15; gun.visible=false; armR.add(gun);
-  g.userData={armL,armR,legL,legR,bow,gun,walkPhase:0};
+  // distinct held-weapon models, toggled by setHeldWeapon()
+  const metal=new THREE.MeshStandardMaterial({color:0x2b2f36,roughness:.35,metalness:.65});
+  const mkGun=(len,bodyH,stock,scope,mag)=>{
+    const gun=new THREE.Group();
+    gun.add(box(.07,bodyH,len,metal,0,0,len/2-.12));
+    gun.add(cyl(.028,.028,len*.45,metal,0,.035,len*.78,7)).children;
+    gun.children[gun.children.length-1].rotation.x=Math.PI/2;
+    if(stock) gun.add(box(.06,.17,.34,M.woodDark,0,-.09,-.2));
+    if(mag) { const mg=box(.055,.24,.1,metal,0,-.17,.14); mg.rotation.x=.25; gun.add(mg); }
+    if(scope){ const sc=cyl(.045,.045,.3,metal,0,.13,.22,8); sc.rotation.x=Math.PI/2; gun.add(sc); }
+    gun.add(box(.05,.15,.07,metal,0,-.13,-.02)); // grip
+    gun.position.set(0,-.68,.1); gun.rotation.x=Math.PI/2.15; gun.visible=false; armR.add(gun);
+    return gun;
+  };
+  const crossbow=new THREE.Group();
+  crossbow.add(box(.07,.09,.78,M.woodDark,0,0,.18));
+  const cbArc=new THREE.Mesh(new THREE.TorusGeometry(.4,.026,6,18,Math.PI*.95),M.woodDark);
+  cbArc.rotation.set(0,Math.PI/2,Math.PI*.52); cbArc.position.z=.52; crossbow.add(cbArc);
+  crossbow.position.set(0,-.68,.1); crossbow.rotation.x=Math.PI/2.15; crossbow.visible=false; armR.add(crossbow);
+  const held={ bow, crossbow,
+    pistol:mkGun(.42,.1,false,false,true),
+    shotgun:mkGun(.95,.13,true,false,false),
+    rifle:mkGun(1.05,.12,true,false,true),
+    sniper:mkGun(1.45,.12,true,true,true) };
+  g.userData={armL,armR,legL,legR,bow,gun:held.rifle,held,torso,outfitGroup,
+    mShirt,mPants,mHair,hairTop,longHairMesh,armMeshL,armMeshR,legMeshL,legMeshR,
+    outfitId:null,walkPhase:0};
   return g;
+}
+function setHeldWeapon(g,weaponId){
+  const held=g.userData.held; if(!held) return;
+  for(const [id,mesh] of Object.entries(held)) mesh.visible=(id===weaponId);
+}
+function applyOutfit(g,outfitId){
+  const o=outfitById(outfitId), u=g.userData;
+  if(!u.outfitGroup) return;
+  u.outfitId=o.id;
+  u.mShirt.color.set(o.shirt); u.mPants.color.set(o.pants);
+  u.mShirt.metalness=o.metal?.55:0; u.mShirt.roughness=o.metal?.35:.8;
+  u.longHairMesh.visible=!!o.longHair;
+  // rebuild shape layer (dress / robe / coat / hat / tie / belt)
+  while(u.outfitGroup.children.length) u.outfitGroup.remove(u.outfitGroup.children[0]);
+  const accent=new THREE.MeshStandardMaterial({color:o.accent,roughness:.65,metalness:o.metal?.4:0});
+  const shirtM=u.mShirt;
+  if(o.shape==='dress'||o.shape==='robe'){
+    const skirt=new THREE.Mesh(new THREE.CylinderGeometry(.3,o.shape==='dress'?.62:.48,1.02,14,1,true),shirtM);
+    skirt.position.y=.72; skirt.castShadow=true; u.outfitGroup.add(skirt);
+    const hem=new THREE.Mesh(new THREE.TorusGeometry(o.shape==='dress'?.62:.48,.035,6,20),accent);
+    hem.rotation.x=Math.PI/2; hem.position.y=.22; u.outfitGroup.add(hem);
+  }
+  if(o.shape==='coat'){
+    const coat=new THREE.Mesh(new THREE.CylinderGeometry(.32,.44,.78,12,1,true),shirtM);
+    coat.position.y=.86; coat.castShadow=true; u.outfitGroup.add(coat);
+  }
+  // belt / sash / collar / tie: reads clearly at a distance
+  const belt=new THREE.Mesh(new THREE.TorusGeometry(.3,.045,6,18),accent);
+  belt.rotation.x=Math.PI/2; belt.position.y=1.02; belt.scale.set(1,1,.72); u.outfitGroup.add(belt);
+  u.outfitGroup.add(box(.34,.1,.34,accent,0,1.5,0)); // collar
+  if(o.tie) u.outfitGroup.add(box(.09,.42,.03,new THREE.MeshStandardMaterial({color:0xa83226}),0,1.22,.17));
+  if(o.id==='hanfu'||o.id==='hanfu2'||o.id==='wuxia'||o.id==='emperor'){
+    const cross=box(.1,.62,.03,accent,.1,1.24,.16); cross.rotation.z=.5; u.outfitGroup.add(cross);
+    const cross2=box(.1,.62,.03,accent,-.1,1.24,.16); cross2.rotation.z=-.5; u.outfitGroup.add(cross2);
+  }
+  if(o.id==='knight') u.outfitGroup.add(sph(.17,accent,-.36,1.46,0)),u.outfitGroup.add(sph(.17,accent,.36,1.46,0));
+  // hats / hair
+  const hatY=2.02;
+  if(o.hat==='cap'||o.hat==='straw'){
+    const brim=cyl(o.hat==='straw'?.46:.34,o.hat==='straw'?.46:.34,.045,
+      o.hat==='straw'?new THREE.MeshStandardMaterial({color:0xe3c878,roughness:1}):accent,0,hatY,0,14);
+    u.outfitGroup.add(brim);
+    const top=sph(.27,o.hat==='straw'?brim.material:accent,0,hatY+.03,0); top.scale.y=.62; u.outfitGroup.add(top);
+  } else if(o.hat==='cowboy'){
+    const brim=cyl(.48,.52,.05,new THREE.MeshStandardMaterial({color:0x6b4423,roughness:.9}),0,hatY,0,16);
+    brim.rotation.x=.08; u.outfitGroup.add(brim);
+    const top=cyl(.24,.29,.3,brim.material,0,hatY+.16,0,12); u.outfitGroup.add(top);
+  } else if(o.hat==='helmet'){
+    const helm=sph(.32,new THREE.MeshStandardMaterial({color:0xb9c2cc,metalness:.7,roughness:.3}),0,1.86,0);
+    helm.scale.y=1.12; u.outfitGroup.add(helm);
+    u.outfitGroup.add(box(.07,.3,.5,accent,0,2.22,0)); // plume
+  } else if(o.hat==='bun'){
+    u.outfitGroup.add(sph(.15,u.mHair,0,2.14,-.06));
+    const pin=cyl(.018,.018,.5,accent,0,2.16,-.06,5); pin.rotation.z=Math.PI/2.3; u.outfitGroup.add(pin);
+  } else if(o.hat==='hood'){
+    const hood=sph(.34,shirtM,0,1.86,-.07); hood.scale.set(1,1.05,1); u.outfitGroup.add(hood);
+  }
 }
 function animatePerson(g,speed,dt,aiming=false){
   const u=g.userData; u.walkPhase+=dt*(2+speed*1.7);
@@ -332,7 +776,9 @@ function animatePerson(g,speed,dt,aiming=false){
 const player = makePerson({});
 player.position.set(S.savedPos?.x??0,0,S.savedPos?.z??2);
 scene.add(player);
+applyOutfit(player,S.outfit); setHeldWeapon(player,S.weapon);
 const partner = makePerson({shirt:0xe56b9a,pants:0x6b4a8a,hair:0x1d1410,longHair:true});
+applyOutfit(partner,'sundress'); setHeldWeapon(partner,'bow');
 partner.position.set(2.5,0,3.5); scene.add(partner);
 // name sprites
 function nameSprite(text,color='#ffd98a'){
@@ -343,6 +789,9 @@ function nameSprite(text,color='#ffd98a'){
   sp.scale.set(1.9,.48,1); sp.position.y=2.45; return sp;
 }
 let partnerName = nameSprite('夥伴 💗','#ffb3d1'); partner.add(partnerName);
+signpost(14,-2,'🌲 霧松森林'); signpost(16,14,'🏘️ 小鎮遺跡');
+signpost(-14,-16,'⛰️ 曙光丘陵'); signpost(24,-14,'🌸 花海草原');
+signpost(-18,20,'🦆 蘆葦湖'); signpost(146,130,'🏘️ 小鎮遺跡');
 
 // ---------- animals ----------
 const animals=[];
@@ -376,10 +825,33 @@ function makeRabbit(x,z){
   g.position.set(x,groundH(x,z),z); scene.add(g);
   return {kind:'rabbit',name:'兔子',group:g,hp:1,legs:[],dir:rand(0,6.28),speed:0,state:'graze',timer:rand(1,4),phase:rand(0,9)};
 }
-function animalSpawn(minD,maxD){ for(let t=0;t<40;t++){ const a=rand(0,6.28),d=rand(minD,maxD),x=Math.cos(a)*d,z=Math.sin(a)*d;
-  if(Math.hypot(x-LAKE.x,z-LAKE.z)>LAKE.r+6) return [x,z]; } return [-60,-40]; }
-for(let i=0;i<7;i++){ const [x,z]=animalSpawn(30,88); animals.push(makeDeer(x,z)); }
-for(let i=0;i<9;i++){ const [x,z]=animalSpawn(20,80); animals.push(makeRabbit(x,z)); }
+function makeBoar(x,z){
+  const g=new THREE.Group();
+  const fur=new THREE.MeshStandardMaterial({color:0x5a4632,roughness:.95});
+  const body=sph(.58,fur,0,.78,0); body.scale.set(.9,.95,1.4); g.add(body);
+  const head=sph(.34,fur,0,.82,.82); head.scale.set(.85,.85,1.15); g.add(head);
+  g.add(cyl(.14,.17,.22,new THREE.MeshStandardMaterial({color:0xc99a8a}),0,.72,1.18,9)).children;
+  g.children[g.children.length-1].rotation.x=Math.PI/2;
+  [-1,1].forEach(sd=>{ const tusk=new THREE.Mesh(new THREE.ConeGeometry(.045,.3,6),M.white);
+    tusk.position.set(sd*.2,.66,1.12); tusk.rotation.x=-.7; g.add(tusk);
+    g.add(sph(.1,fur,sd*.24,1.12,.72)); });
+  const legs=[];
+  [[-.3,.48],[.3,.48],[-.3,-.48],[.3,-.48]].forEach(([lx,lz])=>{
+    const pivot=new THREE.Group(); pivot.position.set(lx,.62,lz);
+    pivot.add(cyl(.08,.06,.62,fur,0,-.3,0,7)); g.add(pivot); legs.push(pivot); });
+  g.position.set(x,groundH(x,z),z); scene.add(g);
+  return {kind:'boar',name:'野豬',group:g,hp:5,legs,dir:rand(0,6.28),speed:0,state:'graze',timer:rand(2,6),phase:rand(0,9)};
+}
+const ANIMAL_ZONES=[[-150,-46,58],[-38,168,52],[158,-96,52],[-52,-170,54],[0,0,86],[-168,128,44]];
+function animalSpawn(){ for(let t=0;t<40;t++){
+    const [cx,cz,r]=ANIMAL_ZONES[Math.random()*ANIMAL_ZONES.length|0];
+    const [x,z]=scatterPos(cx,cz,r);
+    if(Math.hypot(x-LAKE.x,z-LAKE.z)>LAKE.r+6&&Math.hypot(x-POND.x,z-POND.z)>POND.r+6
+      &&Math.hypot(x,z)<WORLD_R-10) return [x,z]; }
+  return [-60,-40]; }
+for(let i=0;i<13;i++){ const [x,z]=animalSpawn(); animals.push(makeDeer(x,z)); }
+for(let i=0;i<14;i++){ const [x,z]=animalSpawn(); animals.push(makeRabbit(x,z)); }
+for(let i=0;i<7;i++){ const [x,z]=animalSpawn(); animals.push(makeBoar(x,z)); }
 
 // ---------- vehicles ----------
 function makeCar(color=0xc23b3b){
@@ -426,13 +898,147 @@ function makeMotorcycle(color=0x2456a8){
   g.userData={wheels,head};
   return g;
 }
+function makeTruck(color=0x2e7d6b){
+  const g=new THREE.Group();
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.3,metalness:.5,clearcoat:.6});
+  // cab
+  g.add(box(2.35,1.15,1.9,paint,0,1.05,2.55));
+  g.add(box(2.3,1.25,1.75,paint,0,2.2,2.45));
+  const shield=box(2.05,1.0,.08,M.glass,0,2.32,3.36); shield.rotation.x=-.1; g.add(shield);
+  [-1.16,1.16].forEach(x=>g.add(box(.06,.85,1.2,M.glass,x,2.32,2.55)));
+  g.add(box(2.4,.5,.25,new THREE.MeshStandardMaterial({color:0x3a3f47,metalness:.6,roughness:.45}),0,.62,3.55)); // bumper/grille
+  [-.82,.82].forEach(x=>{ const hl=sph(.17,new THREE.MeshBasicMaterial({color:0xfff3b0}),x,.95,3.52); hl.scale.z=.5; g.add(hl); });
+  // mirrors on arms
+  [-1,1].forEach(sd=>{
+    const arm=cyl(.03,.03,.7,M.woodDark,sd*1.35,2.65,3.25,6); arm.rotation.z=Math.PI/2.4; g.add(arm);
+    g.add(box(.09,.62,.34,new THREE.MeshStandardMaterial({color:0x22262e,roughness:.3,metalness:.5}),sd*1.62,2.5,3.3));
+  });
+  // exhaust stack + fuel tank
+  g.add(cyl(.09,.09,2.6,new THREE.MeshStandardMaterial({color:0xc9ced6,metalness:.85,roughness:.3}),-1.15,2.2,1.45,9));
+  const tank=cyl(.34,.34,1.5,new THREE.MeshStandardMaterial({color:0xc9ced6,metalness:.8,roughness:.35}),1.05,.62,.9,12);
+  tank.rotation.x=Math.PI/2; g.add(tank);
+  // cargo box
+  const cargo=box(2.5,2.6,5.6,new THREE.MeshStandardMaterial({color:0xf0ece2,roughness:.75}),0,2.05,-1.55);
+  g.add(cargo);
+  g.add(box(2.54,.5,5.64,new THREE.MeshStandardMaterial({color:0xd9a441,roughness:.7}),0,3.1,-1.55));
+  g.add(box(2.3,2.2,.1,new THREE.MeshStandardMaterial({color:0xd8d2c2,roughness:.8}),0,1.95,-4.38));
+  g.add(box(.08,2.2,.12,M.woodDark,0,1.95,-4.42));
+  [-.95,.95].forEach(x=>g.add(box(.36,.16,.08,new THREE.MeshBasicMaterial({color:0xff3b30}),x,.72,-4.42)));
+  g.add(box(2.2,.35,7.6,new THREE.MeshStandardMaterial({color:0x2b2f36,roughness:.8}),0,.55,-.3)); // chassis
+  const wheelMat=new THREE.MeshStandardMaterial({color:0x16181b,roughness:.92});
+  const hubMat=new THREE.MeshStandardMaterial({color:0xc9ced6,metalness:.8,roughness:.35});
+  const wheels=[];
+  [[-1.12,2.5],[1.12,2.5],[-1.12,-2.2],[1.12,-2.2],[-1.12,-3.55],[1.12,-3.55]].forEach(([x,z])=>{
+    const w=new THREE.Group(); w.position.set(x,.52,z);
+    const tire=cyl(.52,.52,.36,wheelMat,0,0,0,20); tire.rotation.z=Math.PI/2; w.add(tire);
+    const hub=cyl(.27,.27,.38,hubMat,0,0,0,12); hub.rotation.z=Math.PI/2; w.add(hub);
+    g.add(w); wheels.push(w);
+  });
+  const head=new THREE.SpotLight(0xffe9b0,0,52,.52,.45); head.position.set(0,1.1,3.6);
+  head.target.position.set(0,0,20); g.add(head); g.add(head.target);
+  g.userData={wheels,head};
+  return g;
+}
+// First-person cockpit: dashboard, turning steering wheel, gauges, mirrors.
+// Only visible in first-person so third-person view stays clean.
+const mirrorRT = (typeof THREE.WebGLRenderTarget==='function')
+  ? new THREE.WebGLRenderTarget(256,128) : null;
+function makeCockpit(kind){
+  const g=new THREE.Group();
+  const dashM=new THREE.MeshStandardMaterial({color:0x23262e,roughness:.75});
+  const trimM=new THREE.MeshStandardMaterial({color:0x8a5f33,roughness:.55});
+  let wheel=null;
+  if(kind==='moto'){
+    const bar=cyl(.03,.03,.78,new THREE.MeshStandardMaterial({color:0xd6dbe2,metalness:.85,roughness:.3}),0,1.16,.66,7);
+    bar.rotation.z=Math.PI/2; g.add(bar);
+    g.add(cyl(.16,.16,.07,dashM,0,1.24,.6,16)).children;
+    g.children[g.children.length-1].rotation.x=Math.PI/2.6;
+    const dial=new THREE.Mesh(new THREE.CircleGeometry(.125,20),
+      new THREE.MeshBasicMaterial({color:0x9fe8ff}));
+    dial.position.set(0,1.275,.565); dial.rotation.x=-.42; g.add(dial);
+    [-1,1].forEach(sd=>{
+      const stalk=cyl(.018,.018,.42,dashM,sd*.42,1.34,.62,5); stalk.rotation.z=-sd*.5; g.add(stalk);
+      const mir=box(.2,.13,.03,new THREE.MeshStandardMaterial({color:0xbfe6ff,metalness:.85,roughness:.12}),
+        sd*.52,1.5,.6); mir.rotation.y=sd*.25; g.add(mir);
+    });
+    wheel=bar; // handlebar turns with steering (rotation.y set in update)
+  } else {
+    const truck=kind==='truck';
+    const seatY=truck?1.95:1.02, dashZ=truck?3.05:1.28, width=truck?2.25:1.78;
+    g.add(box(width,.42,.55,dashM,0,seatY-.18,dashZ));                 // dashboard
+    g.add(box(width,.09,.6,trimM,0,seatY+.05,dashZ));                  // trim strip
+    g.add(box(width*.34,.3,.1,dashM,0,seatY+.02,dashZ-.3));            // centre screen housing
+    const screen=new THREE.Mesh(new THREE.PlaneGeometry(width*.3,.24),
+      new THREE.MeshBasicMaterial({color:0x1d4e5e}));
+    screen.position.set(0,seatY+.02,dashZ-.36); screen.rotation.y=Math.PI; g.add(screen);
+    // gauge cluster in front of driver (left-hand drive)
+    const cluster=new THREE.Group(); cluster.position.set(-width*.27,seatY+.02,dashZ-.3);
+    [-.17,.17].forEach((dx,i)=>{
+      const dial=new THREE.Mesh(new THREE.CircleGeometry(.14,24),
+        new THREE.MeshBasicMaterial({color:i?0x2b3a4a:0x243447}));
+      dial.position.set(dx,0,0); dial.rotation.y=Math.PI; cluster.add(dial);
+      const needle=box(.018,.11,.012,new THREE.MeshBasicMaterial({color:0xffd166}),dx,.02,-.012);
+      cluster.add(needle);
+      if(i===0) cluster.userData.speedNeedle=needle; else cluster.userData.rpmNeedle=needle;
+    });
+    g.add(cluster); g.userData.cluster=cluster;
+    // steering wheel (turns with steering input)
+    wheel=new THREE.Group();
+    wheel.position.set(-width*.27,seatY-.12,dashZ-.62);
+    const rim=new THREE.Mesh(new THREE.TorusGeometry(truck?.34:.3,.035,10,28),dashM);
+    rim.castShadow=false; wheel.add(rim);
+    wheel.add(box(.56,.07,.05,dashM,0,0,0));
+    wheel.add(box(.07,.3,.05,dashM,0,-.13,0));
+    wheel.add(cyl(.09,.09,.07,trimM,0,0,0,12)).children;
+    wheel.children[wheel.children.length-1].rotation.x=Math.PI/2;
+    wheel.rotation.x=-.32;
+    g.add(wheel);
+    // A-pillars + rear-view mirror (live render-target mirror when available)
+    [-1,1].forEach(sd=>{
+      const pillar=box(.09,1.25,.09,dashM,sd*(width/2-.04),seatY+.55,dashZ-.18);
+      pillar.rotation.x=.32; g.add(pillar);
+      const sideMir=box(.05,.3,.2,new THREE.MeshStandardMaterial({color:0xbfe6ff,metalness:.85,roughness:.12}),
+        sd*(width/2+.14),seatY+.42,dashZ-.3);
+      g.add(sideMir);
+    });
+    const mirrorMat=mirrorRT
+      ? new THREE.MeshBasicMaterial({map:mirrorRT.texture})
+      : new THREE.MeshStandardMaterial({color:0xbfe6ff,metalness:.85,roughness:.12});
+    const rearMirror=new THREE.Mesh(new THREE.PlaneGeometry(.62,.19),mirrorMat);
+    rearMirror.position.set(0,seatY+.78,dashZ-.34); rearMirror.rotation.y=Math.PI;
+    g.add(rearMirror);
+    g.add(box(.68,.25,.04,dashM,0,seatY+.78,dashZ-.3));
+    // passenger seat hint + gear lever
+    g.add(box(.55,.12,.55,new THREE.MeshStandardMaterial({color:0x4a3a2e,roughness:.9}),width*.27,seatY-.62,dashZ-1.15));
+    const lever=cyl(.025,.025,.34,dashM,-.12,seatY-.5,dashZ-.85,6); lever.rotation.x=.25; g.add(lever);
+    g.add(sph(.055,trimM,-.12,seatY-.33,dashZ-.9));
+  }
+  g.visible=false;
+  g.userData.wheel=wheel;
+  return g;
+}
 const vehicles=[
-  {kind:'car',name:'小汽車',group:makeCar(),speed:0,steer:0,maxSpeed:26,accel:13},
-  {kind:'moto',name:'機車',group:makeMotorcycle(),speed:0,steer:0,maxSpeed:30,accel:16},
+  {kind:'car',name:'小汽車',icon:'🚗',group:makeCar(),speed:0,steer:0,throttle:0,
+   maxSpeed:30,accel:11,brake:20,steerRate:1.9,seat:{x:-.45,y:1.32,z:.15},wheelR:.38},
+  {kind:'moto',name:'機車',icon:'🏍️',group:makeMotorcycle(),speed:0,steer:0,throttle:0,
+   maxSpeed:34,accel:15,brake:22,steerRate:2.3,seat:{x:0,y:1.42,z:-.15},wheelR:.36},
+  {kind:'truck',name:'大卡車',icon:'🚛',group:makeTruck(),speed:0,steer:0,throttle:0,
+   maxSpeed:27,accel:5.2,brake:13,steerRate:1.15,seat:{x:-.58,y:2.42,z:2.35},wheelR:.52},
 ];
 vehicles[0].group.position.set(10,groundH(10,-8),-8); vehicles[0].group.rotation.y=.8;
 vehicles[1].group.position.set(-9,groundH(-9,7),7); vehicles[1].group.rotation.y=-1.9;
-vehicles.forEach(v=>scene.add(v.group));
+vehicles[2].group.position.set(30,groundH(30,-22),-22); vehicles[2].group.rotation.y=1.25;
+vehicles.forEach(v=>{
+  v.cockpit=makeCockpit(v.kind);
+  v.group.add(v.cockpit);
+  // indicator lamps (blink with Z/X)
+  v.indL=new THREE.Mesh(new THREE.SphereGeometry(.09,8,8),new THREE.MeshBasicMaterial({color:0x554411}));
+  v.indR=v.indL.clone(); v.indR.material=new THREE.MeshBasicMaterial({color:0x554411});
+  const fz=v.kind==='truck'?3.55:v.kind==='car'?2.2:.98, fy=v.kind==='truck'?1.0:.72, fx=v.kind==='moto'?.3:.78;
+  v.indL.position.set(-fx,fy,fz); v.indR.position.set(fx,fy,fz);
+  v.group.add(v.indL,v.indR);
+  scene.add(v.group);
+});
 
 // ---------- building ----------
 const BUILD_DEFS={
@@ -512,8 +1118,45 @@ function beep(freq=660,dur=.09,type='sine',vol=.06){
   }catch(e){}
 }
 
+// engine sound: saw osc + lowpass, pitch follows RPM (ETS feel)
+let engineNodes=null;
+function engineSound(on,rpm01=0){
+  try{
+    if(!on||S.muted){ if(engineNodes){ engineNodes.gain.gain.value=0; } return; }
+    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state==='suspended') audioCtx.resume();
+    if(!engineNodes){
+      const osc=audioCtx.createOscillator(); osc.type='sawtooth';
+      const osc2=audioCtx.createOscillator(); osc2.type='square';
+      const filt=audioCtx.createBiquadFilter(); filt.type='lowpass'; filt.frequency.value=420;
+      const gain=audioCtx.createGain(); gain.gain.value=0;
+      osc.connect(filt); osc2.connect(filt); filt.connect(gain).connect(audioCtx.destination);
+      osc.start(); osc2.start();
+      engineNodes={osc,osc2,filt,gain};
+    }
+    const f=52+rpm01*165;
+    engineNodes.osc.frequency.setTargetAtTime(f,audioCtx.currentTime,.06);
+    engineNodes.osc2.frequency.setTargetAtTime(f*.5+2,audioCtx.currentTime,.06);
+    engineNodes.filt.frequency.setTargetAtTime(320+rpm01*900,audioCtx.currentTime,.08);
+    engineNodes.gain.gain.setTargetAtTime(.035+rpm01*.05,audioCtx.currentTime,.09);
+  }catch(e){}
+}
+function horn(){
+  if(!S.vehicle) return;
+  beep(S.vehicle.kind==='truck'?196:370,.55,'square',.09);
+  setTimeout(()=>beep(S.vehicle.kind==='truck'?147:294,.4,'square',.07),60);
+  toast('📯 叭——',900);
+}
+function toggleCamMode(){
+  S.camMode=S.camMode==='first'?'third':'first';
+  toast(S.camMode==='first'
+    ? (S.vehicle?'📷 第一人稱駕駛艙（V 切回）':'📷 第一人稱（V 切回）')
+    : '📷 第三人稱（V 切換第一人稱）');
+  beep(620,.09,'triangle',.06); save();
+}
+
 // ---------- UI ----------
-const INV_LABELS={wood:'🪵 木材',stone:'🪨 石頭',fish:'🐟 生魚',meat:'🍖 生肉',grilledFish:'🍽️ 烤魚',stew:'🍲 燉肉',berry:'🫐 野莓',hide:'🧶 皮革'};
+const INV_LABELS={wood:'🪵 木材',stone:'🪨 石頭',iron:'🔩 鐵料',ammo:'🧨 子彈',fish:'🐟 生魚',meat:'🍖 生肉',grilledFish:'🍽️ 烤魚',stew:'🍲 燉肉',berry:'🫐 野莓',hide:'🧶 皮革'};
 let toastTimer=null;
 function toast(msg,ms=2600){ const t=$('toast'); t.textContent=msg; t.classList.remove('hidden');
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.add('hidden'),ms); }
@@ -522,7 +1165,9 @@ function refreshHUD(){
   $('hungerFill').style.width=clamp(S.hunger,0,100)+'%'; $('hungerText').textContent=Math.round(S.hunger);
   $('inventory').innerHTML=Object.entries(INV_LABELS).map(([k,label])=>
     `<div class="invItem">${label} <b>${S.inv[k]}</b></div>`).join('');
-  $('weaponLabel').textContent=S.weapon==='bow'?'🏹 獵弓（按 7 切換獵槍）':'🔫 獵槍（按 7 切換獵弓）';
+  const w=WEAPONS[S.weapon];
+  $('weaponLabel').textContent=`${w.icon} ${w.name}${w.ammo?`・子彈 ${S.inv.ammo}`:''}（7 切換・C 造槍）`;
+  const bw=$('btnWeapon'); if(bw) bw.textContent=w.icon;
 }
 function costText(cost){ return Object.entries(cost).map(([k,v])=>`${INV_LABELS[k].split(' ')[0]}×${v}`).join(' '); }
 function canAfford(cost){ return Object.entries(cost).every(([k,v])=>S.inv[k]>=v); }
@@ -543,6 +1188,68 @@ function toggleBuild(force){
   refreshGhost();
   if(S.buildMode) toast('🔨 建造模式：選建材，移到想要的位置放置（R 旋轉）');
 }
+// ---------- 工作台造槍 ----------
+function equipWeapon(id,announce=true){
+  if(!WEAPONS[id]||!S.weapons.includes(id)) return;
+  S.weapon=id; setHeldWeapon(player,id); refreshHUD(); save();
+  if(announce) toast(`${WEAPONS[id].icon} 換上${WEAPONS[id].name}`);
+}
+function cycleWeapon(){
+  const owned=WEAPON_ORDER.filter(w=>S.weapons.includes(w));
+  const next=owned[(owned.indexOf(S.weapon)+1)%owned.length];
+  equipWeapon(next);
+}
+function craftRender(){
+  const rows=WEAPON_ORDER.filter(id=>WEAPONS[id].cost).map(id=>{
+    const w=WEAPONS[id], owned=S.weapons.includes(id);
+    return `<div class="craftRow"><div>${w.icon} <b>${w.name}</b>${owned?'（已有）':''}
+      <small>${w.desc}・威力 ${w.dmg}・射程 ${w.range}m${w.ammo?'・用子彈':''}</small>
+      <small>材料：${costText(w.cost)}</small></div>
+      ${owned
+        ? `<button class="craftBtn owned" data-equip="${id}">${S.weapon===id?'使用中':'裝備'}</button>`
+        : `<button class="craftBtn" data-craft="${id}" ${canAfford(w.cost)?'':'disabled'}>製作</button>`}
+      </div>`;
+  }).join('');
+  $('craftList').innerHTML=rows+`<div class="craftRow"><div>${AMMO_RECIPE.icon} <b>${AMMO_RECIPE.name}</b>
+    <small>${AMMO_RECIPE.desc}・目前子彈 ${S.inv.ammo} 發</small>
+    <small>材料：${costText(AMMO_RECIPE.cost)}</small></div>
+    <button class="craftBtn" id="craftAmmo" ${canAfford(AMMO_RECIPE.cost)?'':'disabled'}>製作</button></div>
+    <p class="panelNote">目前材料：🪵 ${S.inv.wood}　🪨 ${S.inv.stone}　🔩 ${S.inv.iron}（挖石頭、撿小鎮廢鐵都拿得到鐵料）</p>`;
+  document.querySelectorAll('[data-craft]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.craft,w=WEAPONS[id];
+    if(S.weapons.includes(id)||!canAfford(w.cost)) return;
+    payCost(w.cost); S.weapons.push(id); equipWeapon(id,false);
+    beep(880,.2,'triangle',.09); toast(`🔫 做好了 ${w.icon} ${w.name}！按 F 射擊、7 切換`);
+    netSend({type:'action',text:`${S.name} 造了一把${w.name} ${w.icon}`});
+    refreshHUD(); craftRender(); save(true);
+  });
+  document.querySelectorAll('[data-equip]').forEach(b=>b.onclick=()=>{ equipWeapon(b.dataset.equip); craftRender(); });
+  $('craftAmmo').onclick=()=>{
+    if(!canAfford(AMMO_RECIPE.cost)) return;
+    payCost(AMMO_RECIPE.cost); S.inv.ammo+=AMMO_RECIPE.gain;
+    beep(760,.14,'triangle',.08); toast(`🧨 子彈 +${AMMO_RECIPE.gain}（共 ${S.inv.ammo} 發）`);
+    refreshHUD(); craftRender(); save();
+  };
+}
+function openCraft(){ craftRender(); $('craftPanel').classList.remove('hidden'); }
+// ---------- 衣櫃 ----------
+function wardrobeRender(){
+  const cats=['西式','中式','休閒'];
+  $('outfitList').innerHTML=cats.map(cat=>
+    `<div class="outfitCat">${cat==='西式'?'🎩':cat==='中式'?'🏮':'👕'} ${cat}</div>
+     <div class="outfitGrid">${OUTFITS.filter(o=>o.cat===cat).map(o=>
+       `<button class="outfitBtn ${S.outfit===o.id?'sel':''}" data-outfit="${o.id}">
+          <span class="sw" style="background:linear-gradient(90deg,#${o.shirt.toString(16).padStart(6,'0')} 55%,#${o.accent.toString(16).padStart(6,'0')})"></span>
+          ${o.icon} ${o.name}</button>`).join('')}</div>`).join('');
+  document.querySelectorAll('[data-outfit]').forEach(b=>b.onclick=()=>{
+    S.outfit=b.dataset.outfit; applyOutfit(player,S.outfit);
+    beep(700,.12,'triangle',.07);
+    toast(`👕 換上${outfitById(S.outfit).icon} ${outfitById(S.outfit).name}`);
+    netSend({type:'action',text:`${S.name} 換上${outfitById(S.outfit).name} ${outfitById(S.outfit).icon}`});
+    wardrobeRender(); save(true);
+  });
+}
+function openWardrobe(){ wardrobeRender(); $('wardrobePanel').classList.remove('hidden'); }
 const RECIPES=[
   {id:'grilledFish',name:'🍽️ 香烤湖魚',need:{fish:1},desc:'飽食 +45'},
   {id:'stew',name:'🍲 野味燉肉',need:{meat:1,berry:1},desc:'飽食 +70、生命 +15'},
@@ -567,15 +1274,21 @@ addEventListener('keydown',e=>{
   if(!S.started) return;
   const k=e.key.toLowerCase(); keys[k]=true;
   if(k==='e') interact();
-  if(k==='f') shoot();
+  if(k==='f') S.vehicle?horn():shoot();
   if(k==='q') eat();
   if(k==='b') toggleBuild();
   if(k==='r'&&S.buildMode) S.buildRot+=Math.PI/4;
-  if(k==='7'){ S.weapon=S.weapon==='bow'?'gun':'bow';
-    player.userData.bow.visible=S.weapon==='bow'; player.userData.gun.visible=S.weapon==='gun';
-    toast(S.weapon==='bow'?'🏹 換上獵弓':'🔫 換上獵槍'); refreshHUD(); }
+  if(k==='7') cycleWeapon();
+  if(k==='m') toggleMap();
+  if(k==='c') $('craftPanel').classList.contains('hidden')?openCraft():$('craftPanel').classList.add('hidden');
+  if(k==='g') $('wardrobePanel').classList.contains('hidden')?openWardrobe():$('wardrobePanel').classList.add('hidden');
+  if(k==='v') toggleCamMode();
+  if(k==='l'&&S.vehicle){ S.headlights=!(S.headlights??(sun.intensity<.45));
+    toast(S.headlights?'💡 車燈開':'💡 車燈關'); }
+  if(k==='z'&&S.vehicle){ S.indicator=S.indicator===-1?0:-1; beep(880,.06,'square',.04); }
+  if(k==='x'&&S.vehicle){ S.indicator=S.indicator===1?0:1; beep(880,.06,'square',.04); }
   if(k==='h') $('helpPanel').classList.toggle('hidden');
-  if(k==='m'){ S.muted=!S.muted; toast(S.muted?'🔇 已靜音':'🔊 音效開啟'); }
+  if(k==='n'){ S.muted=!S.muted; toast(S.muted?'🔇 已靜音':'🔊 音效開啟'); }
   const bi=parseInt(k)-1, bkeys=Object.keys(BUILD_DEFS);
   if(S.buildMode&&bi>=0&&bi<bkeys.length){ S.buildSel=bkeys[bi]; refreshGhost(); buildBarRender(); }
   if(['arrowup','arrowdown',' '].includes(k)) e.preventDefault();
@@ -613,6 +1326,24 @@ $('btnBuild').onclick=()=>toggleBuild();
 $('btnEat').onclick=()=>eat();
 $('btnPlace').onclick=()=>placePiece();
 $('btnHelp').onclick=()=>$('helpPanel').classList.toggle('hidden');
+$('btnMap').onclick=()=>toggleMap();
+$('btnCraft').onclick=()=>openCraft();
+$('btnWardrobe').onclick=()=>openWardrobe();
+$('btnWeapon').onclick=()=>cycleWeapon();
+$('btnCam').onclick=()=>toggleCamMode();
+$('minimap').onclick=()=>toggleMap();
+
+const touchDrive={gas:false,brake:false,left:false,right:false};
+for(const [id,key] of [['btnGas','gas'],['btnBrake','brake'],['btnSteerL','left'],['btnSteerR','right']]){
+  const el=$(id);
+  const on=e=>{ e.preventDefault(); touchDrive[key]=true; };
+  const off=e=>{ e.preventDefault(); touchDrive[key]=false; };
+  el.addEventListener('pointerdown',on);
+  el.addEventListener('pointerup',off);
+  el.addEventListener('pointerleave',off);
+  el.addEventListener('pointercancel',off);
+}
+$('btnHorn').onclick=()=>horn();
 
 // ---------- actions ----------
 function gain(item,n,msg){ S.inv[item]+=n; refreshHUD(); save(); if(msg) toast(msg); }
@@ -630,12 +1361,17 @@ function nearestInteract(){
   if(S.vehicle) return {kind:'exitVehicle',label:`E 下${S.vehicle.name}`};
   for(const v of vehicles) if(dist2D(p,v.group.position)<3.4)
     return {kind:'vehicle',v,label:`E 駕駛${v.name} 🚗`};
+  for(const gs of GAS_STATIONS) if(Math.hypot(p.x-gs.x,p.z-gs.z)<9)
+    return {kind:'refuel',gs,label:`E ${gs.name}加油 ⛽（目前 ${Math.round(S.fuel)}%）`};
+  for(const b of BENCHES) if(Math.hypot(p.x-b.x,p.z-b.z)<3.4)
+    return {kind:'craft',label:`E ${b.name}・造槍 🔫`};
   if(dist2D(p,campfirePos)<3.2) return {kind:'cook',label:'E 營火烹飪 🔥'};
   const dLake=Math.hypot(p.x-LAKE.x,p.z-LAKE.z);
-  if(dLake<LAKE.r+4.5) return {kind:'fish',label:'E 釣魚 🎣'};
+  const dPond=Math.hypot(p.x-POND.x,p.z-POND.z);
+  if(dLake<LAKE.r+4.5||dPond<POND.r+4.5) return {kind:'fish',label:'E 釣魚 🎣'};
   let best=null,bd=3.2;
   for(const h of harvestables){ if(h.hp<=0) continue; const d=dist2D(p,h.group.position); if(d<bd){bd=d;best=h;} }
-  if(best) return {kind:'harvest',h:best,label:best.kind==='tree'?'E 砍樹 🪓':'E 挖礦 ⛏️'};
+  if(best) return {kind:'harvest',h:best,label:best.kind==='tree'?'E 砍樹 🪓':best.kind==='scrap'?'E 撿廢鐵 🔩':'E 挖礦 ⛏️'};
   return null;
 }
 function interact(){
@@ -646,21 +1382,39 @@ function interact(){
     player.visible=true;
     const side=new THREE.Vector3(1.6,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),v.group.rotation.y);
     player.position.copy(v.group.position).add(side);
-    toast(`下車了，兜風愉快 🌤️`); return;
+    engineSound(false); S.indicator=0;
+    toast(`下車了，兜風愉快 🌤️`); save(); return;
   }
   if(it.kind==='vehicle'){
     S.vehicle=it.v; player.visible=false; toggleBuild(false);
-    toast(`🚗 駕駛${it.v.name}：WASD／搖桿行駛，E 下車`); beep(330,.18,'sawtooth',.05); return;
+    toast(`${it.v.icon} 駕駛${it.v.name}：WASD 行駛、V 第一人稱、E 下車（油量 ${Math.round(S.fuel)}%）`);
+    beep(220,.25,'sawtooth',.06); return;
   }
+  if(it.kind==='refuel'){
+    if(S.fuel>96){ toast('⛽ 油箱已經滿了'); return; }
+    S.fuel=100; beep(520,.25,'triangle',.08);
+    toast(`⛽ ${it.gs.name}加滿油！免費的，安心兜風`); save(true); return;
+  }
+  if(it.kind==='craft'){ openCraft(); return; }
   if(it.kind==='cook'){ cookRender(); $('cookPanel').classList.remove('hidden'); return; }
   if(it.kind==='fish'){ startFishing(); return; }
   if(it.kind==='harvest'){
     const h=it.h; h.hp--; beep(h.kind==='tree'?180:240,.08,'square',.05);
     h.group.rotation.z=rand(-.05,.05);
-    if(h.kind==='tree'){ gain('wood',1); if(Math.random()<.3) gain('berry',1,'🫐 樹上掉下野莓'); }
-    else gain('stone',1);
-    toast(h.kind==='tree'?'🪵 木材 +1':'🪨 石頭 +1',1100);
-    if(h.hp<=0){ scene.remove(h.group); toast(h.kind==='tree'?'🌲 樹倒下了':'⛰️ 石頭挖完了'); }
+    // Generous yields on purpose: 造槍材料不會很難拿.
+    if(h.kind==='tree'){ gain('wood',2); if(Math.random()<.35) gain('berry',1);
+      toast('🪵 木材 +2',1100); }
+    else if(h.kind==='scrap'){ gain('iron',2); toast('🔩 鐵料 +2',1100); }
+    else { gain('stone',2); if(Math.random()<.75){ gain('iron',1); toast('🪨 石頭 +2、🔩 鐵料 +1',1100); }
+      else toast('🪨 石頭 +2',1100); }
+    if(h.hp<=0){ scene.remove(h.group);
+      toast(h.kind==='tree'?'🌲 樹倒下了':h.kind==='scrap'?'🔩 廢鐵撿完了':'⛰️ 石頭挖完了');
+      setTimeout(()=>{ // nodes regrow so materials never run dry
+        const [x,z]=scatterPos(h.group.position.x,h.group.position.z,26);
+        if(clearOfWaterRoad(x,z))
+          (h.kind==='tree'?makeTree:h.kind==='scrap'?makeScrap:makeRock)(x,z);
+      },45000);
+    }
   }
 }
 // fishing minigame
@@ -688,35 +1442,48 @@ let shootCooldown=0, aimingUntil=0;
 const projectiles=[];
 function shoot(){
   if(!S.started||S.vehicle||S.fishing||shootCooldown>0) return;
-  shootCooldown=S.weapon==='gun'?.55:.9; aimingUntil=performance.now()+900;
+  const w=WEAPONS[S.weapon];
+  if(w.ammo&&S.inv.ammo<w.ammo){
+    toast('🧨 沒子彈了！按 C 開工作台，一鐵一石做 24 發');
+    beep(200,.15); shootCooldown=.4; return;
+  }
+  if(w.ammo){ S.inv.ammo-=w.ammo; refreshHUD(); }
+  shootCooldown=w.cd; aimingUntil=performance.now()+900;
   const origin=player.position.clone(); origin.y+=1.45;
   // face camera direction
   const fwd=new THREE.Vector3(-Math.sin(camYaw),0,-Math.cos(camYaw));
   player.rotation.y=Math.atan2(fwd.x,fwd.z);
-  beep(S.weapon==='gun'?140:900,S.weapon==='gun'?.16:.07,S.weapon==='gun'?'square':'sine',.07);
+  beep(w.ammo?130:900,w.ammo?.16:.07,w.ammo?'square':'sine',.07);
   // projectile visual
-  const pr=new THREE.Mesh(new THREE.SphereGeometry(S.weapon==='gun'?.05:.07,8,8),
-    new THREE.MeshBasicMaterial({color:S.weapon==='gun'?0xffd166:0xffffff}));
-  pr.position.copy(origin); scene.add(pr);
-  projectiles.push({mesh:pr,vel:fwd.multiplyScalar(S.weapon==='gun'?70:38),life:1.4});
+  const pellets=S.weapon==='shotgun'?6:1;
+  for(let i=0;i<pellets;i++){
+    const pr=new THREE.Mesh(new THREE.SphereGeometry(w.ammo?.05:.07,8,8),
+      new THREE.MeshBasicMaterial({color:w.ammo?0xffd166:0xffffff}));
+    pr.position.copy(origin); scene.add(pr);
+    const dir=fwd.clone();
+    if(pellets>1){ dir.x+=rand(-.06,.06); dir.z+=rand(-.06,.06); dir.normalize(); }
+    projectiles.push({mesh:pr,vel:dir.multiplyScalar(w.ammo?85:42),life:w.range/70+.6});
+  }
   // hit test: animal near aim line
   let hit=null,bestScore=1e9;
   for(const a of animals){ if(a.hp<=0) continue;
     const to=a.group.position.clone().sub(player.position); to.y=0;
-    const d=to.length(); if(d>42) continue;
+    const d=to.length(); if(d>w.range) continue;
     const dot=to.normalize().dot(new THREE.Vector3(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y)));
-    if(dot>.965&&d<bestScore){ bestScore=d; hit=a; } }
+    const cone=S.weapon==='shotgun'?.93:S.weapon==='sniper'?.985:.965;
+    if(dot>cone&&d<bestScore){ bestScore=d; hit=a; } }
   if(hit){
-    hit.hp-=S.weapon==='gun'?2:1; hit.state='flee'; hit.timer=3.5;
+    hit.hp-=w.dmg+(S.weapon==='shotgun'&&bestScore<12?2:0); hit.state='flee'; hit.timer=3.5;
     hit.dir=Math.atan2(hit.group.position.x-player.position.x,hit.group.position.z-player.position.z);
     if(hit.hp<=0){
       scene.remove(hit.group);
       if(hit.kind==='deer'){ gain('meat',2); gain('hide',1); toast('🦌 獵到鹿！生肉 +2、皮革 +1'); }
+      else if(hit.kind==='boar'){ gain('meat',3); gain('hide',1); toast('🐗 獵到野豬！生肉 +3、皮革 +1'); }
       else { gain('meat',1); toast('🐰 獵到兔子！生肉 +1'); }
       netSend({type:'action',text:`${S.name} 打獵成功 🏹`});
       setTimeout(()=>{ // respawn elsewhere
-        const [sx,sz]=animalSpawn(45,90);
-        const na=hit.kind==='deer'?makeDeer(sx,sz):makeRabbit(sx,sz);
+        const [sx,sz]=animalSpawn();
+        const na=hit.kind==='deer'?makeDeer(sx,sz):hit.kind==='boar'?makeBoar(sx,sz):makeRabbit(sx,sz);
         animals[animals.indexOf(hit)]=na;
       },20000);
     } else toast(`🎯 命中${hit.name}！牠逃跑了，快追`);
@@ -761,6 +1528,8 @@ function ensureRemote(m){
     av.position.set(m.x||0,m.y||0,m.z||0);
     av.userData.target=new THREE.Vector3(m.x||0,m.y||0,m.z||0);
     av.userData.netSpeed=0; av.userData.remoteName=m.name||'隊友';
+    if(OUTFIT_IDS.has(m.outfit)) applyOutfit(av,m.outfit);
+    if(WEAPONS[m.weapon]) setHeldWeapon(av,m.weapon);
     scene.add(av); remotes.set(m.from,av);
   }
   return av;
@@ -779,12 +1548,15 @@ function handleNetMessage(m){
   }
   else if(m.type==='join'){ ensureRemote(m); toast(`💚 ${m.name||'隊友'} 加入房間 ${S.room}`,3400);
     netSend({type:'state',x:+player.position.x.toFixed(2),y:+player.position.y.toFixed(2),
-      z:+player.position.z.toFixed(2),rot:+player.rotation.y.toFixed(3),speed:0}); }
+      z:+player.position.z.toFixed(2),rot:+player.rotation.y.toFixed(3),speed:0,
+      outfit:S.outfit,weapon:S.weapon}); }
   else if(m.type==='leave') removeRemote(m.from,m.name);
   else if(m.type==='state'){
     const av=ensureRemote(m);
     av.userData.target.set(m.x,m.y,m.z); av.rotation.y=m.rot;
     av.userData.netSpeed=m.speed||0;
+    if(OUTFIT_IDS.has(m.outfit)&&av.userData.outfitId!==m.outfit) applyOutfit(av,m.outfit);
+    if(WEAPONS[m.weapon]) setHeldWeapon(av,m.weapon);
   }
   else if(m.type==='build'){ if(addRemoteBuild(m)) toast('💬 '+(m.text||`${m.name||'隊友'} 蓋了東西`),3200); }
   else if(m.type==='builds'){ let n=0; (m.builds||[]).forEach(b=>{ if(addRemoteBuild(b)) n++; });
@@ -857,29 +1629,86 @@ function applySky(){
   moonLight.position.copy(player.position).add(new THREE.Vector3(-60,110,-40));
   stars.material.opacity=clamp(1-sunI,0,.95);
   const night=sunI<.45;
-  vehicles.forEach(v=>v.group.userData.head.intensity=night&&S.vehicle===v?260:0);
+  vehicles.forEach(v=>v.group.userData.head.intensity=S.vehicle===v&&(S.headlights??night)?300:0);
   fireLight.intensity=night?22:13;
   const hh=Math.floor(t), mm=Math.floor((t-hh)*60);
   $('clock').textContent=`${night?'🌙':'☀️'} 第 ${S.day} 天 ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
 }
 
-// ---------- minimap ----------
-function drawMinimap(){
-  const c=$('minimap'),x=c.getContext('2d'),W=c.width,C=W/2,scale=C/115;
+// ---------- maps: minimap + 大地圖 ----------
+function currentZone(){
+  let best=ZONES[0],bd=1e9;
+  for(const z of ZONES){ const d=Math.hypot(player.position.x-z.x,player.position.z-z.z)-z.r*.35;
+    if(d<bd){bd=d;best=z;} }
+  return best;
+}
+let lastZoneId='';
+function drawMapCanvas(c,big){
+  const x=c.getContext('2d'),W=c.width,C=W/2,scale=(C-6)/WORLD_R;
+  const px=v=>C+v*scale, py=v=>C+v*scale;
   x.clearRect(0,0,W,W);
-  x.fillStyle='rgba(46,110,60,.85)'; x.beginPath(); x.arc(C,C,C-2,0,6.29); x.fill();
-  x.strokeStyle='rgba(70,70,78,.9)'; x.lineWidth=4; x.beginPath();
-  roadPts.forEach((p,i)=>{ const px=C+p.x*scale,py=C+p.z*scale; i?x.lineTo(px,py):x.moveTo(px,py); });
+  x.fillStyle='#3d7a44'; x.beginPath(); x.arc(C,C,C-3,0,6.29); x.fill();
+  x.save(); x.beginPath(); x.arc(C,C,C-3,0,6.29); x.clip();
+  for(const z of ZONES){ x.fillStyle=z.color; x.beginPath();
+    x.arc(px(z.x),py(z.z),z.r*scale,0,6.29); x.fill(); }
+  // roads
+  x.strokeStyle='rgba(60,62,70,.95)'; x.lineWidth=big?5:2.4; x.lineCap='round';
+  x.beginPath();
+  const ring=[]; for(let i=0;i<72;i++){ const a=i/72*Math.PI*2; ring.push([Math.cos(a)*62,Math.sin(a)*52]); }
+  ring.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz)));
   x.closePath(); x.stroke();
-  x.fillStyle='#3d8fc4'; x.beginPath(); x.arc(C+LAKE.x*scale,C+LAKE.z*scale,LAKE.r*scale,0,6.29); x.fill();
-  x.fillStyle='#ffb03a'; x.beginPath(); x.arc(C+campfirePos.x*scale,C+campfirePos.z*scale,3.4,0,6.29); x.fill();
-  vehicles.forEach(v=>{ x.fillStyle='#ff5f6d'; x.fillRect(C+v.group.position.x*scale-3,C+v.group.position.z*scale-3,6,6); });
-  if(S.partnerAI&&partner.visible){ x.fillStyle='#ff9ec7'; x.beginPath(); x.arc(C+partner.position.x*scale,C+partner.position.z*scale,3.6,0,6.29); x.fill(); }
-  x.fillStyle='#5ff2c0';
-  remotes.forEach(av=>{ x.beginPath(); x.arc(C+av.position.x*scale,C+av.position.z*scale,3.6,0,6.29); x.fill(); });
-  const px=C+player.position.x*scale,py=C+player.position.z*scale;
-  x.save(); x.translate(px,py); x.rotate(Math.atan2(Math.sin(player.rotation.y),Math.cos(player.rotation.y))+Math.PI);
-  x.fillStyle='#ffd98a'; x.beginPath(); x.moveTo(0,-6); x.lineTo(4.4,5); x.lineTo(-4.4,5); x.closePath(); x.fill(); x.restore();
+  for(const line of ROAD_LINES){ x.beginPath();
+    line.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz))); x.stroke(); }
+  x.strokeStyle='rgba(40,42,50,.98)'; x.lineWidth=big?7:3.2; x.beginPath();
+  HIGHWAY.forEach(([rx,rz],i)=>i?x.lineTo(px(rx),py(rz)):x.moveTo(px(rx),py(rz)));
+  x.closePath(); x.stroke();
+  // lakes
+  for(const L of [LAKE,POND]){ x.fillStyle='#3d8fc4'; x.beginPath();
+    x.arc(px(L.x),py(L.z),L.r*scale,0,6.29); x.fill(); }
+  // landmarks
+  const dot=(lx,lz,color,r)=>{ x.fillStyle=color; x.beginPath(); x.arc(px(lx),py(lz),r,0,6.29); x.fill(); };
+  dot(campfirePos.x,campfirePos.z,'#ffb03a',big?6:3.4);
+  BENCHES.forEach(b=>dot(b.x,b.z,'#ffd166',big?5:2.8));
+  GAS_STATIONS.forEach(gs=>dot(gs.x,gs.z,'#ff8c42',big?6:3.2));
+  dot(152,132,'#ffffff',big?5:2.8);       // bell tower
+  dot(172,-108,'#ffffff',big?5:2.8);      // windmill
+  dot(-146,108,'#ff5f6d',big?5:2.8);      // lighthouse
+  vehicles.forEach(v=>{ x.fillStyle='#ff5f6d';
+    const r=big?6:3; x.fillRect(px(v.group.position.x)-r/2,py(v.group.position.z)-r/2,r,r); });
+  if(big){
+    x.font='bold 19px "Noto Sans TC",sans-serif'; x.textAlign='center';
+    x.shadowColor='rgba(0,0,0,.85)'; x.shadowBlur=5; x.fillStyle='#fff8e6';
+    for(const z of ZONES) x.fillText(z.name,px(z.x),py(z.z)-z.r*scale*.55);
+    x.shadowBlur=0;
+  }
+  if(S.partnerAI&&partner.visible) dot(partner.position.x,partner.position.z,'#ff9ec7',big?7:3.6);
+  remotes.forEach(av=>dot(av.position.x,av.position.z,'#5ff2c0',big?7:3.6));
+  // player arrow
+  x.save(); x.translate(px(player.position.x),py(player.position.z));
+  x.rotate(Math.atan2(Math.sin(player.rotation.y),Math.cos(player.rotation.y))+Math.PI);
+  const r=big?13:6;
+  x.fillStyle='#ffd98a'; x.strokeStyle='#7a4d00'; x.lineWidth=1.6;
+  x.beginPath(); x.moveTo(0,-r); x.lineTo(r*.72,r*.85); x.lineTo(-r*.72,r*.85);
+  x.closePath(); x.fill(); x.stroke(); x.restore();
+  x.restore();
+  x.strokeStyle='rgba(255,217,138,.65)'; x.lineWidth=2;
+  x.beginPath(); x.arc(C,C,C-3,0,6.29); x.stroke();
+  if(big){ x.fillStyle='#fff8e6'; x.font='bold 20px sans-serif'; x.textAlign='center';
+    x.fillText('🧭 北',C,26); }
+}
+function drawMinimap(){
+  drawMapCanvas($('minimap'),false);
+  const z=currentZone();
+  if(S.started&&z.id!==lastZoneId){
+    if(lastZoneId) toast(`📍 進入 ${z.name}`,2400);
+    lastZoneId=z.id;
+  }
+  if(!$('mapPanel').classList.contains('hidden')) drawMapCanvas($('bigMap'),true);
+}
+function toggleMap(){
+  const panel=$('mapPanel');
+  panel.classList.toggle('hidden');
+  if(!panel.classList.contains('hidden')) drawMapCanvas($('bigMap'),true);
 }
 
 // ---------- main loop ----------
@@ -905,37 +1734,91 @@ function update(dt){
   if(keys['a']||keys['arrowleft']) ix-=1;
   if(keys['d']||keys['arrowright']) ix+=1;
   if(joy.active){ ix+=joy.x; iz+=joy.y; }
+  if(touchDrive.left) ix-=1; if(touchDrive.right) ix+=1;
+  if(touchDrive.gas) iz-=1; if(touchDrive.brake) iz+=1;
   const inputLen=Math.min(1,Math.hypot(ix,iz));
   let playerSpeed=0;
 
   if(S.vehicle){
     const v=S.vehicle, g=v.group;
-    const throttle=-iz, steerIn=-ix;
-    v.speed+=throttle*v.accel*dt;
-    v.speed-=v.speed*(throttle===0?.9:.22)*dt;               // drag / engine brake
-    if(keys[' ']) v.speed-=v.speed*3.2*dt;                    // hand brake
-    v.speed=clamp(v.speed,-v.maxSpeed*.38,v.maxSpeed);
-    v.steer=THREE.MathUtils.lerp(v.steer,steerIn,.12);
-    const turnRate=(v.kind==='moto'?.95:.72)*clamp(Math.abs(v.speed)/7,0,1)*Math.sign(v.speed||1);
-    g.rotation.y+=v.steer*turnRate*dt;
-    if(v.kind==='moto') g.rotation.z=THREE.MathUtils.lerp(g.rotation.z,-v.steer*clamp(Math.abs(v.speed)/26,0,1)*.42,.1);
+    // ETS-like smooth driving: throttle/brake are separate, steering is
+    // speed-sensitive and self-centres, acceleration tapers near top speed.
+    const gasIn=clamp(-iz,0,1), brakeIn=clamp(iz,0,1), steerIn=clamp(-ix,-1,1);
+    v.throttle=THREE.MathUtils.lerp(v.throttle,gasIn,1-Math.pow(.02,dt));
+    const hasFuel=S.fuel>0;
+    if(gasIn>0&&hasFuel){
+      const taper=clamp(1-Math.max(0,v.speed)/v.maxSpeed,.12,1);
+      v.speed+=v.throttle*v.accel*taper*dt;
+      S.fuel=clamp(S.fuel-dt*(.14+v.throttle*.3)*(v.kind==='truck'?1.5:1),0,100);
+      if(S.fuel<=0) toast('⛽ 沒油了！滑行到加油站，或下車走過去加油');
+      else if(S.fuel<15&&!v._fuelWarned){ v._fuelWarned=true; toast('⛽ 油量低，記得去加油站（地圖上有標）'); }
+    }
+    if(brakeIn>0){
+      if(v.speed>.6) v.speed-=brakeIn*v.brake*dt;                    // braking
+      else if(hasFuel) v.speed-=brakeIn*v.accel*.55*dt;              // reverse
+    }
+    if(keys[' ']) v.speed-=v.speed*3.4*dt;                            // hand brake
+    v.speed-=v.speed*(gasIn>0?.055:.32)*dt;                           // rolling drag
+    if(Math.abs(v.speed)<.04&&gasIn===0&&brakeIn===0) v.speed=0;
+    v.speed=clamp(v.speed,-v.maxSpeed*.32,v.maxSpeed);
+    const steerMax=clamp(1.15-Math.abs(v.speed)/v.maxSpeed*.78,.34,1.15);
+    const steerTarget=steerIn*steerMax;
+    v.steer=THREE.MathUtils.lerp(v.steer,steerTarget,
+      1-Math.pow(steerIn===0?.004:.02,dt));                            // self-centring
+    const wheelBase=v.kind==='truck'?5.4:v.kind==='car'?2.9:1.8;
+    if(Math.abs(v.speed)>.05)
+      g.rotation.y+=Math.tan(v.steer*.62)/wheelBase*v.speed*dt*(v.kind==='moto'?1.5:1);
+    if(v.kind==='moto') g.rotation.z=THREE.MathUtils.lerp(g.rotation.z,
+      -v.steer*clamp(Math.abs(v.speed)/26,0,1)*.5,.1);
     g.position.x+=Math.sin(g.rotation.y)*v.speed*dt;
     g.position.z+=Math.cos(g.rotation.y)*v.speed*dt;
     const dC=Math.hypot(g.position.x,g.position.z);
     if(dC>WORLD_R){ g.position.multiplyScalar(WORLD_R/dC); v.speed*=.4; }
     g.position.y=groundH(g.position.x,g.position.z)+(v.kind==='car'?.02:0);
-    // pitch on slopes
-    const ahead=groundH(g.position.x+Math.sin(g.rotation.y)*2,g.position.z+Math.cos(g.rotation.y)*2);
-    g.rotation.x=THREE.MathUtils.lerp(g.rotation.x,clamp((g.position.y-ahead)*.22,-.3,.3),.1);
-    g.userData.wheels.forEach((w,i)=>{ w.rotation.x+=v.speed*dt/(v.kind==='car'?.38:.36);
-      if(v.kind==='car'&&i<2) w.rotation.y=v.steer*.42; });
+    const ahead=groundH(g.position.x+Math.sin(g.rotation.y)*2.4,g.position.z+Math.cos(g.rotation.y)*2.4);
+    g.rotation.x=THREE.MathUtils.lerp(g.rotation.x,clamp((g.position.y-ahead)*.2,-.3,.3),.1);
+    g.userData.wheels.forEach((w,i)=>{ w.rotation.x+=v.speed*dt/v.wheelR;
+      if(v.kind!=='moto'&&i<2) w.rotation.y=v.steer*.55; });
+    // cockpit: steering wheel / handlebar + gauge needles
+    v.cockpit.visible=S.camMode==='first';
+    if(v.cockpit.userData.wheel){
+      if(v.kind==='moto') v.cockpit.userData.wheel.rotation.y=v.steer*.6;
+      else v.cockpit.userData.wheel.rotation.z=-v.steer*2.1;
+    }
+    const rpm01=clamp(.14+v.throttle*.55+Math.abs(v.speed)/v.maxSpeed*.45,0,1);
+    const cluster=v.cockpit.userData.cluster;
+    if(cluster){
+      cluster.userData.speedNeedle.rotation.z=2.25-clamp(Math.abs(v.speed)/v.maxSpeed,0,1)*4.5;
+      cluster.userData.rpmNeedle.rotation.z=2.25-rpm01*4.5;
+    }
+    engineSound(true,rpm01);
+    // indicators blink
+    const blink=(performance.now()/420|0)%2===0;
+    v.indL.material.color.set(S.indicator===-1&&blink?0xffb03a:0x554411);
+    v.indR.material.color.set(S.indicator===1&&blink?0xffb03a:0x554411);
+    if(S.indicator!==0&&blink&&!v._indTick){ v._indTick=true; beep(1150,.03,'square',.018); }
+    if(!blink) v._indTick=false;
     player.position.copy(g.position); player.rotation.y=g.rotation.y;
     playerSpeed=Math.abs(v.speed);
+    // drive HUD
     $('speedo').classList.remove('hidden');
     $('speedo').textContent=Math.round(Math.abs(v.speed)*3.6)+' km/h';
-    camYaw=THREE.MathUtils.lerp(camYaw,g.rotation.y+Math.PI,1-Math.pow(.12,dt)); // chase cam settles behind
+    $('driveHud').classList.remove('hidden');
+    $('driveTouch').classList.remove('hidden');
+    $('gearBox').textContent=v.speed<-.3?'R':(gasIn>0||v.speed>.3?'D':'N');
+    $('rpmFill').style.width=Math.round(rpm01*100)+'%';
+    $('fuelFill').style.width=S.fuel+'%';
+    $('fuelText').textContent=Math.round(S.fuel)+'%';
+    $('indL').className=S.indicator===-1&&blink?'on':'';
+    $('indR').className=S.indicator===1&&blink?'on':'';
+    $('camModeLabel').textContent=S.camMode==='first'?'第一人稱 V':'第三人稱 V';
+    if(S.camMode==='third')
+      camYaw=THREE.MathUtils.lerp(camYaw,g.rotation.y+Math.PI,1-Math.pow(.12,dt));
   } else {
     $('speedo').classList.add('hidden');
+    $('driveHud').classList.add('hidden');
+    $('driveTouch').classList.add('hidden');
+    vehicles.forEach(v=>{ v.cockpit.visible=false; });
     if(inputLen>.08&&!S.fishing){
       const run=keys['shift']?1.65:1;
       const speed=4.6*run*inputLen;
@@ -965,10 +1848,11 @@ function update(dt){
   if(partner.visible&&S.vehicle){
     // partner rides along: car passenger seat / motorcycle pillion
     const v=S.vehicle,g=v.group;
-    const side=new THREE.Vector3(v.kind==='car'?.48:0,0,v.kind==='car'?.1:-.72)
+    const seatOff=v.kind==='truck'?[.58,2.45]:v.kind==='car'?[.48,.1]:[0,-.72];
+    const side=new THREE.Vector3(seatOff[0],0,seatOff[1])
       .applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y);
     partner.position.copy(g.position).add(side);
-    partner.position.y=g.position.y+(v.kind==='car'?-.28:.62);
+    partner.position.y=g.position.y+(v.kind==='truck'?.78:v.kind==='car'?-.28:.62);
     partner.rotation.y=g.rotation.y;
     partner.userData.legL.rotation.x=-1.25; partner.userData.legR.rotation.x=-1.25;
     partner.userData.armL.rotation.x=-.5; partner.userData.armR.rotation.x=-.5;
@@ -980,8 +1864,8 @@ function update(dt){
     let tx,tz,sp=3.4;
     if(partnerState.mode==='follow'||dP>16){ tx=player.position.x+2.1; tz=player.position.z+1.4; sp=dP>9?6.4:3.6; }
     else { if(!partnerState.wx||dist2D(partner.position,{x:partnerState.wx,z:partnerState.wz})<1.4){
-        partnerState.wx=clamp(player.position.x+rand(-14,14),-95,95);
-        partnerState.wz=clamp(player.position.z+rand(-14,14),-95,95); }
+        partnerState.wx=clamp(player.position.x+rand(-14,14),-WORLD_R+8,WORLD_R-8);
+        partnerState.wz=clamp(player.position.z+rand(-14,14),-WORLD_R+8,WORLD_R-8); }
       tx=partnerState.wx; tz=partnerState.wz; }
     const dx=tx-partner.position.x,dz=tz-partner.position.z,dd=Math.hypot(dx,dz);
     let pSpeed=0;
@@ -1002,14 +1886,15 @@ function update(dt){
     if(a.state!=='flee'&&dP<(a.kind==='deer'?11:7)){ a.state='flee'; a.timer=rand(1.6,2.8);
       a.dir=Math.atan2(a.group.position.x-player.position.x,a.group.position.z-player.position.z)+rand(-.5,.5); }
     if(a.timer<=0){ a.state=Math.random()<.55?'graze':'walk'; a.timer=rand(2.5,6); a.dir=rand(0,6.28); }
-    const targetSpeed=a.state==='flee'?(a.kind==='deer'?8.6:6.8):a.state==='walk'?1.5:0;
+    const targetSpeed=a.state==='flee'?(a.kind==='rabbit'?6.8:8.6):a.state==='walk'?1.5:0;
     a.speed=THREE.MathUtils.lerp(a.speed,targetSpeed,dt*2.2);
     if(a.speed>.05){
       a.group.position.x+=Math.sin(a.dir)*a.speed*dt;
       a.group.position.z+=Math.cos(a.dir)*a.speed*dt;
       const dC=Math.hypot(a.group.position.x,a.group.position.z);
-      if(dC>100){ a.dir+=Math.PI; a.group.position.multiplyScalar(100/dC); }
-      if(Math.hypot(a.group.position.x-LAKE.x,a.group.position.z-LAKE.z)<LAKE.r-2) a.dir+=dt*2.4;
+      if(dC>WORLD_R-14){ a.dir+=Math.PI; a.group.position.multiplyScalar((WORLD_R-14)/dC); }
+      if(Math.hypot(a.group.position.x-LAKE.x,a.group.position.z-LAKE.z)<LAKE.r-2
+        ||Math.hypot(a.group.position.x-POND.x,a.group.position.z-POND.z)<POND.r-2) a.dir+=dt*2.4;
       a.group.rotation.y=a.dir;
     }
     a.phase+=dt*(2+a.speed*1.6);
@@ -1054,19 +1939,41 @@ function update(dt){
   flames.forEach((f,i)=>{ const s=1+Math.sin(t*11+i*2.1)*.16; f.scale.set(s,1+Math.sin(t*13+i)*.22,s); f.rotation.y=t*(1.4+i*.5); });
   fireLight.intensity=(sun.intensity<.45?22:13)+Math.sin(t*12)*2.4;
   water.position.y=.12+Math.sin(t*.8)*.03;
-  clouds.forEach((c,i)=>{ c.position.x+=dt*(.7+i%3*.25); if(c.position.x>210)c.position.x=-210; });
+  clouds.forEach((c,i)=>{ c.position.x+=dt*(.7+i%3*.25); if(c.position.x>360)c.position.x=-360; });
+  if(window.__windmill) window.__windmill.rotation.z+=dt*.55;
+  if(window.__lighthouse) window.__lighthouse.intensity=sun.intensity<.45?90+Math.sin(t*1.4)*55:0;
 
   // ---- camera ----
-  const focus=S.vehicle?S.vehicle.group.position:player.position;
-  const camTarget=new THREE.Vector3(focus.x,focus.y+1.9,focus.z);
-  const dist=S.vehicle?camDist+3.5:camDist;
-  const desired=new THREE.Vector3(
-    focus.x+Math.sin(camYaw)*Math.cos(camPitch)*dist,
-    focus.y+1.9+Math.sin(camPitch)*dist,
-    focus.z+Math.cos(camYaw)*Math.cos(camPitch)*dist);
-  desired.y=Math.max(desired.y,groundH(desired.x,desired.z)+.7);
-  camera.position.lerp(desired,1-Math.pow(.0001,dt));
-  camera.lookAt(camTarget);
+  if(S.camMode==='first'&&S.vehicle){
+    const v=S.vehicle,g=v.group;
+    const seat=new THREE.Vector3(v.seat.x,v.seat.y,v.seat.z)
+      .applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y).add(g.position);
+    camera.position.copy(seat);
+    // look ahead, leaning into steering; drag adds look-around offset
+    const lookYaw=g.rotation.y+v.steer*.38+(camYaw-(g.rotation.y+Math.PI))*.35;
+    const look=new THREE.Vector3(
+      seat.x+Math.sin(lookYaw)*10,
+      seat.y-0.55-camPitch*3.2,
+      seat.z+Math.cos(lookYaw)*10);
+    camera.lookAt(look);
+  } else if(S.camMode==='first'){
+    const eye=new THREE.Vector3(player.position.x,player.position.y+1.68,player.position.z);
+    camera.position.copy(eye);
+    camera.lookAt(eye.x-Math.sin(camYaw)*10,eye.y-camPitch*4,eye.z-Math.cos(camYaw)*10);
+    player.visible=false;
+  } else {
+    if(!S.vehicle) player.visible=true;
+    const focus=S.vehicle?S.vehicle.group.position:player.position;
+    const camTarget=new THREE.Vector3(focus.x,focus.y+(S.vehicle?.kind==='truck'?2.6:1.9),focus.z);
+    const dist=S.vehicle?camDist+(S.vehicle.kind==='truck'?6.5:3.5):camDist;
+    const desired=new THREE.Vector3(
+      focus.x+Math.sin(camYaw)*Math.cos(camPitch)*dist,
+      focus.y+1.9+Math.sin(camPitch)*dist,
+      focus.z+Math.cos(camYaw)*Math.cos(camPitch)*dist);
+    desired.y=Math.max(desired.y,groundH(desired.x,desired.z)+.7);
+    camera.position.lerp(desired,1-Math.pow(.0001,dt));
+    camera.lookAt(camTarget);
+  }
 
   applySky();
   if(S.started&&(t*10|0)!==((t-dt)*10|0)){ refreshHUD(); drawMinimap(); }
@@ -1076,7 +1983,7 @@ function update(dt){
     lastNetSend=performance.now();
     netSend({type:'state',x:+player.position.x.toFixed(2),y:+player.position.y.toFixed(2),
       z:+player.position.z.toFixed(2),rot:+player.rotation.y.toFixed(3),speed:+playerSpeed.toFixed(2),
-      veh:S.vehicle?S.vehicle.kind:null});
+      veh:S.vehicle?S.vehicle.kind:null,outfit:S.outfit,weapon:S.weapon});
   }
   saveTimer+=dt; if(saveTimer>9){ saveTimer=0; if(S.started) save(); }
 }
@@ -1090,8 +1997,23 @@ function loop(){
     camera.lookAt(0,2,0); applySky();
     flames.forEach((f,i)=>{ f.scale.y=1+Math.sin(performance.now()*.012+i)*.2; });
   }
+  // live rear-view mirror (first-person driving, every other frame)
+  if(S.started&&S.camMode==='first'&&S.vehicle&&mirrorRT
+     &&typeof renderer.setRenderTarget==='function'&&(mirrorFrame++%2===0)){
+    const v=S.vehicle,g=v.group;
+    v.cockpit.visible=false;
+    mirrorCam.position.copy(g.position).add(new THREE.Vector3(0,v.seat.y+.3,0));
+    mirrorCam.lookAt(g.position.x-Math.sin(g.rotation.y)*20,
+      g.position.y+v.seat.y,g.position.z-Math.cos(g.rotation.y)*20);
+    renderer.setRenderTarget(mirrorRT);
+    renderer.render(scene,mirrorCam);
+    renderer.setRenderTarget(null);
+    v.cockpit.visible=true;
+  }
   renderer.render(scene,camera);
 }
+let mirrorFrame=0;
+const mirrorCam=new THREE.PerspectiveCamera(58,2,.1,500);
 addEventListener('resize',()=>{
   camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight);
@@ -1272,9 +2194,9 @@ $('startBtn').onclick=()=>{
   S.started=true;
   setupNet(); refreshHUD(); drawMinimap();
   camYaw=player.rotation.y+Math.PI;
-  toast(`🌅 歡迎來到曙光家園，${S.name}！先砍樹蓋間小屋，或去湖邊釣魚`,4200);
+  toast(`🌅 歡迎來到曙光家園，${S.name}！按 M 看大地圖、C 造槍、G 換衣服、上車按 V 第一人稱`,4600);
   beep(660,.15,'triangle',.07); setTimeout(()=>beep(880,.18,'triangle',.07),160);
 };
-window.__dawnHome={S,player,partner,vehicles,animals,placed,interact,shoot,eat,toggleBuild,placePiece};
+window.__dawnHome={S,player,partner,vehicles,animals,placed,interact,shoot,eat,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY};
 refreshHUD();
 loop();

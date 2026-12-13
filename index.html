@@ -42,8 +42,45 @@
   <div id="prompt" class="hidden"></div>
   <div id="toast" class="hidden"></div>
   <div id="speedo" class="hidden">0 km/h</div>
+  <div id="driveHud" class="hidden">
+    <div id="gearBox">D</div>
+    <div id="driveInfo">
+      <div id="rpmBar"><div id="rpmFill"></div></div>
+      <div id="fuelRow">⛽ <div id="fuelBar"><div id="fuelFill"></div></div><span id="fuelText">100%</span></div>
+      <div id="indicatorRow"><span id="indL">◀</span><span id="camModeLabel">第三人稱</span><span id="indR">▶</span></div>
+    </div>
+  </div>
+  <div id="driveTouch" class="hidden">
+    <div class="driveSide">
+      <button id="btnSteerL">◀</button><button id="btnSteerR">▶</button>
+    </div>
+    <div class="driveSide">
+      <button id="btnHorn">📯</button><button id="btnBrake">煞車</button><button id="btnGas">油門</button>
+    </div>
+  </div>
 
   <div id="buildBar" class="hidden"></div>
+
+  <div id="mapPanel" class="panel mapPanel hidden">
+    <h3>🗺️ 大地圖</h3>
+    <canvas id="bigMap" width="640" height="640"></canvas>
+    <div id="mapLegend">⭐ 你　💗 夥伴　🏠 營火／家　🔫 工作台　⛽ 加油站　🛣️ 高速公路環線</div>
+    <button class="wideBtn" data-close="mapPanel">關閉（M）</button>
+  </div>
+
+  <div id="craftPanel" class="panel widePanel hidden">
+    <h3>🔫 工作台・造槍</h3>
+    <p class="panelNote">材料很好拿：砍樹得木材、挖石頭和撿廢鐵得鐵料，數量都很少。子彈也便宜。</p>
+    <div id="craftList"></div>
+    <button class="wideBtn" data-close="craftPanel">關閉</button>
+  </div>
+
+  <div id="wardrobePanel" class="panel widePanel hidden">
+    <h3>👕 衣櫃・換衣服</h3>
+    <p class="panelNote">西式、中式、休閒都有，隨時換、免費，夥伴那邊也看得到。</p>
+    <div id="outfitList"></div>
+    <button class="wideBtn" data-close="wardrobePanel">關閉</button>
+  </div>
 
   <div id="cookPanel" class="panel hidden">
     <h3>🔥 營火烹飪</h3>
@@ -65,11 +102,13 @@
       <p><b>WASD</b> 移動／駕駛　<b>Shift</b> 奔跑</p>
       <p><b>拖曳畫面</b> 轉動鏡頭　<b>滾輪</b> 縮放</p>
       <p><b>E</b> 互動（上車／釣魚／烹飪／砍樹挖礦）</p>
-      <p><b>F</b> 射擊　<b>7</b> 切換弓／槍　<b>Q</b> 吃東西</p>
+      <p><b>F</b> 射擊　<b>7</b> 切換武器　<b>Q</b> 吃東西</p>
+      <p><b>M</b> 大地圖　<b>C</b> 工作台造槍　<b>G</b> 衣櫃換衣服</p>
+      <p><b>V</b> 第一/第三人稱駕駛視角（歐卡式駕駛艙）　<b>L</b> 車燈　<b>Z/X</b> 方向燈　<b>F</b>（駕駛中）喇叭</p>
       <p><b>B</b> 建造模式　<b>1–8</b> 選建材　<b>R</b> 旋轉　<b>滑鼠點擊／放置鍵</b> 放置</p>
-      <p><b>H</b> 說明　<b>M</b> 靜音</p>
+      <p><b>H</b> 說明　<b>N</b> 靜音</p>
       <p>手機：左搖桿移動，右側按鈕互動／射擊，拖曳右半畫面轉鏡頭。</p>
-      <p>雙人：兩人用相同房間代碼、同一台裝置不同分頁可同步位置（BroadcastChannel）；網路連線版需後端 WebSocket，架構已預留。</p>
+      <p>大地圖有湖泊、森林、花海草原、丘陵、小鎮遺跡和第二個湖，道路都連通，開車騎車去兜風吧。雙人輸入相同房間代碼即可一起玩，衣服和武器也會同步。</p>
     </div>
     <button class="wideBtn" data-close="helpPanel">關閉</button>
   </div>
@@ -83,7 +122,14 @@
     <button id="btnEat">吃</button>
     <button id="btnPlace" class="hidden">放置</button>
   </div>
-  <button id="btnHelp">？</button>
+  <div id="topBtns">
+    <button id="btnMap" title="大地圖 (M)">🗺️</button>
+    <button id="btnCraft" title="工作台造槍 (C)">🔫</button>
+    <button id="btnWardrobe" title="衣櫃 (G)">👕</button>
+    <button id="btnCam" title="第一/第三人稱視角 (V)">📷</button>
+    <button id="btnWeapon" title="切換武器 (7)">🏹</button>
+    <button id="btnHelp" title="說明 (H)">？</button>
+  </div>
 </div>
 
 <!-- Start screen -->

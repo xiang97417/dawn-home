@@ -42,8 +42,26 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
 #touchBtns{position:absolute;right:16px;bottom:118px;display:none;flex-direction:column;gap:9px;pointer-events:auto}
 #touchBtns button{width:66px;height:66px;border-radius:50%;border:1.5px solid rgba(255,255,255,.4);background:rgba(15,35,60,.72);color:#fff;font-size:14px;font-weight:700}
 #touchBtns button:active{background:rgba(247,151,30,.85)}
-#btnHelp{position:absolute;right:16px;top:158px;width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:rgba(15,35,60,.7);color:#fff;pointer-events:auto;cursor:pointer}
-@media(pointer:coarse){#joystick{display:block}#touchBtns{display:flex}#weaponLabel{display:none}#inventory{bottom:auto;top:150px;max-width:56vw}.invItem{font-size:12px;padding:4px 7px}#minimap{width:92px;height:92px}#btnHelp{top:116px}}
+#topBtns{position:absolute;right:16px;top:158px;display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+#topBtns button{width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:rgba(15,35,60,.72);color:#fff;font-size:19px;cursor:pointer}
+#topBtns button:active{background:rgba(247,151,30,.85)}
+#minimap{pointer-events:auto;cursor:pointer}
+.panel.widePanel{width:min(560px,94vw);max-height:88vh;overflow-y:auto}
+.panel.mapPanel{width:min(680px,96vw);max-height:94vh;overflow-y:auto;text-align:center}
+#bigMap{width:min(620px,88vw);height:auto;border-radius:18px;border:2px solid rgba(255,217,138,.5);background:#2e6e3c}
+#mapLegend{font-size:13px;color:#cfe6ff;margin:8px 0 2px}
+.panelNote{font-size:13px;color:#bcd6f5;line-height:1.6;margin:0 0 8px}
+.craftRow{display:flex;justify-content:space-between;align-items:center;gap:10px;background:rgba(255,255,255,.07);border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px;text-align:left}
+.craftRow small{color:#bcd6f5;display:block;line-height:1.5}
+.craftBtn{background:linear-gradient(90deg,#f7971e,#ffd200);border:none;color:#3a2400;padding:9px 14px;border-radius:10px;font-weight:800;cursor:pointer;white-space:nowrap}
+.craftBtn:disabled{opacity:.35}
+.craftBtn.owned{background:rgba(80,200,140,.85);color:#06301c}
+.outfitCat{color:#ffd98a;font-weight:800;margin:14px 0 6px;text-align:left}
+.outfitGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.outfitBtn{background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.18);color:#fff;border-radius:14px;padding:10px 6px;font-size:14px;cursor:pointer;line-height:1.5}
+.outfitBtn .sw{display:block;height:12px;border-radius:6px;margin:0 8px 6px;border:1px solid rgba(255,255,255,.35)}
+.outfitBtn.sel{border-color:#ffd98a;background:rgba(120,85,20,.75)}
+@media(pointer:coarse){#joystick{display:block}#touchBtns{display:flex}#weaponLabel{display:none}#inventory{bottom:auto;top:150px;max-width:56vw}.invItem{font-size:12px;padding:4px 7px}#minimap{width:92px;height:92px}#topBtns{top:116px}}
 #startScreen{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,rgba(255,150,80,.20),rgba(5,15,35,.55));padding:16px}
 .startCard{width:min(420px,94vw);background:rgba(8,22,42,.88);border:1px solid rgba(255,217,138,.5);border-radius:26px;padding:28px 26px;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.6);backdrop-filter:blur(12px)}
 .startCard .sun{font-size:52px}
@@ -65,3 +83,22 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
 #accountMsg{font-size:13px;color:#9fd8b4;margin-top:9px;min-height:18px;line-height:1.5}
 #accountMsg.err{color:#ff9d9d}
 .startCard{max-height:94vh;overflow-y:auto}
+
+#driveHud{position:absolute;right:18px;bottom:max(64px,env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;background:rgba(8,20,38,.68);border:1px solid rgba(255,217,138,.4);border-radius:16px;padding:10px 14px;backdrop-filter:blur(8px)}
+#gearBox{font-size:34px;font-weight:900;color:#ffd98a;width:40px;text-align:center}
+#driveInfo{width:150px}
+#rpmBar{height:9px;background:rgba(255,255,255,.18);border-radius:99px;overflow:hidden}
+#rpmFill{height:100%;width:12%;background:linear-gradient(90deg,#5ff2c0,#ffd200,#ff5f6d)}
+#fuelRow{display:flex;align-items:center;gap:6px;font-size:12px;margin-top:6px}
+#fuelBar{flex:1;height:8px;background:rgba(255,255,255,.18);border-radius:99px;overflow:hidden}
+#fuelFill{height:100%;width:100%;background:linear-gradient(90deg,#f7971e,#ffd200)}
+#indicatorRow{display:flex;justify-content:space-between;align-items:center;margin-top:5px;font-size:12px;color:#cfe6ff}
+#indL,#indR{color:#3a4a5c;font-size:17px}
+#indL.on,#indR.on{color:#7dff8a;text-shadow:0 0 9px #7dff8a}
+#driveTouch{position:absolute;inset:auto 0 0 0;display:flex;justify-content:space-between;padding:0 18px max(18px,env(safe-area-inset-bottom));pointer-events:none}
+#driveTouch .driveSide{display:flex;gap:10px;align-items:flex-end;pointer-events:auto}
+#driveTouch button{min-width:68px;height:68px;border-radius:20px;border:1.5px solid rgba(255,255,255,.45);background:rgba(15,35,60,.72);color:#fff;font-size:17px;font-weight:800}
+#btnGas{background:rgba(35,120,60,.8)!important;height:92px!important}
+#btnBrake{background:rgba(150,45,45,.8)!important}
+#driveTouch button:active{filter:brightness(1.5)}
+@media(pointer:fine){#driveTouch{display:none!important}}

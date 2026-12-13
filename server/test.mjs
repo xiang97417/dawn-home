@@ -95,9 +95,10 @@ try {
   const token = login.json.token;
   let sv = await api('/api/save', { token });
   check('no cloud save yet', sv.status === 200 && sv.json.save === null);
-  const saveV2 = { version: 2, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
-    inv: { wood: 30, stone: 9, fish: 2, meat: 1, grilledFish: 1, stew: 0, berry: 4, hide: 1 },
-    hp: 88, hunger: 66, day: 3, time: 14.5, weapon: 'gun',
+  const saveV2 = { version: 3, updatedAt: 1_700_000_000_000, name: '云卿', room: 'HOME417',
+    inv: { wood: 30, stone: 9, iron: 7, ammo: 48, fish: 2, meat: 1, grilledFish: 1, stew: 0, berry: 4, hide: 1 },
+    hp: 88, hunger: 66, day: 3, time: 14.5, weapon: 'sniper',
+    weapons: ['bow', 'pistol', 'sniper', 'bogus-gun'], outfit: 'hanfu', camMode: 'first', fuel: 63,
     builds: [{ type: 'floor', x: 1.5, z: 3, rot: 0 }, { type: 'wall', x: 1.5, z: 4.5, rot: 0 },
       { type: 'bogus', x: 0, z: 0, rot: 0 }, { type: 'floor', x: 1.5, z: 3, rot: 0 }],
     pos: { x: 5, z: -2 } };
@@ -107,6 +108,12 @@ try {
   check('cloud save GET roundtrip (invalid/dup builds cleaned)',
     sv.json.save?.builds.length === 2 && sv.json.save.inv.wood === 30
     && sv.json.save.name === '云卿' && sv.json.save.day === 3);
+  check('cloud save keeps iron/ammo/weapons/outfit (bogus weapon dropped)',
+    sv.json.save.inv.iron === 7 && sv.json.save.inv.ammo === 48
+    && sv.json.save.weapon === 'sniper' && sv.json.save.outfit === 'hanfu'
+    && JSON.stringify(sv.json.save.weapons) === JSON.stringify(['bow', 'pistol', 'sniper'])
+    && sv.json.save.camMode === 'first' && sv.json.save.fuel === 63,
+    JSON.stringify(sv.json.save.weapons));
   const stale = { ...saveV2, updatedAt: 1_600_000_000_000, inv: { ...saveV2.inv, wood: 1 } };
   sv = await api('/api/save', { method: 'PUT', token, body: { save: stale } });
   check('stale save cannot overwrite newer (conflict + newer returned)',
@@ -147,9 +154,9 @@ try {
   check('A sees B join', !!(await a.waitFor((m) => m.type === 'join' && m.from === 'playerB2')));
 
   // position / action / build relay, sender excluded
-  await post('HOME417', { from: 'playerA1', name: '云卿', type: 'state', x: 10, y: 1, z: -5, rot: 1.2, speed: 4, veh: 'moto' });
+  await post('HOME417', { from: 'playerA1', name: '云卿', type: 'state', x: 210, y: 1, z: -5, rot: 1.2, speed: 4, veh: 'truck', outfit: 'cowboy', weapon: 'shotgun' });
   const st = await b.waitFor((m) => m.type === 'state' && m.from === 'playerA1');
-  check('B receives A position+vehicle', !!st && st.x === 10 && st.veh === 'moto');
+  check('B receives A position+vehicle+outfit+weapon (big map coords)', !!st && st.x === 210 && st.veh === 'truck' && st.outfit === 'cowboy' && st.weapon === 'shotgun');
   check('A does not receive own state', !a.msgs.some((m) => m.type === 'state' && m.from === 'playerA1'));
   await post('HOME417', { from: 'playerB2', name: '莛芸', type: 'action', text: '莛芸 釣到魚了 🎣' });
   check('A receives B action', !!(await a.waitFor((m) => m.type === 'action' && m.text.includes('釣到魚'))));
@@ -168,7 +175,7 @@ try {
     body: JSON.stringify({ from: 'playerA1', type: 'action', text: 'x'.repeat(20_000) }) });
   check('oversize body 413', big.status === 413);
   const clamped = await post('HOME417', { from: 'playerA1', name: '云卿', type: 'state', x: 9999, y: 0, z: 0, rot: 0, speed: 999 });
-  const st2 = await b.waitFor((m) => m.type === 'state' && m.x === 130);
+  const st2 = await b.waitFor((m) => m.type === 'state' && m.x === 290);
   check('out-of-range state clamped', clamped.status === 200 && !!st2 && st2.speed === 45);
 
   // leave via POST, then disconnect leave

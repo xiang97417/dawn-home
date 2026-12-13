@@ -11,6 +11,9 @@ const ROOM_CODE = /^[A-Za-z0-9_-]{3,16}$/;
 const PLAYER_ID = /^[A-Za-z0-9_-]{4,32}$/;
 const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp']);
 const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'leave']);
+const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
+const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
+const WORLD_LIM = 290; // 大地圖 radius 258 + margin
 const MAX_ROOMS = 200;
 const MAX_PLAYERS = 8;
 const MAX_BUILDS = 500;
@@ -27,8 +30,8 @@ const cleanText = (v, max) => String(v ?? '')
 
 function cleanBuild(b) {
   if (!b || typeof b !== 'object' || !BUILD_PIECES.has(b.piece ?? b.type)) return null;
-  const x = clampNum(b.x, -130, 130);
-  const z = clampNum(b.z, -130, 130);
+  const x = clampNum(b.x, -WORLD_LIM, WORLD_LIM);
+  const z = clampNum(b.z, -WORLD_LIM, WORLD_LIM);
   const rot = clampNum(b.rot ?? 0, -7, 7);
   if (x === null || z === null || rot === null) return null;
   return { piece: b.piece ?? b.type, x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3) };
@@ -61,7 +64,7 @@ export function createRooms({ now = () => Date.now() } = {}) {
       type: 'snapshot',
       players: [...room.players.values()]
         .filter((p) => p.id !== forId)
-        .map((p) => ({ from: p.id, name: p.name, x: p.x, y: p.y, z: p.z, rot: p.rot, speed: p.speed })),
+        .map((p) => ({ from: p.id, name: p.name, x: p.x, y: p.y, z: p.z, rot: p.rot, speed: p.speed, outfit: p.outfit, weapon: p.weapon })),
       builds: room.builds,
     };
   }
@@ -196,15 +199,17 @@ export function createRooms({ now = () => Date.now() } = {}) {
       room.players.delete(from);
       broadcast(room, { type: 'leave', from, name }, from);
     } else if (type === 'state') {
-      const x = clampNum(body.x, -130, 130); const y = clampNum(body.y, -5, 60);
-      const z = clampNum(body.z, -130, 130); const rot = clampNum(body.rot, -7, 7);
+      const x = clampNum(body.x, -WORLD_LIM, WORLD_LIM); const y = clampNum(body.y, -5, 80);
+      const z = clampNum(body.z, -WORLD_LIM, WORLD_LIM); const rot = clampNum(body.rot, -7, 7);
       const speed = clampNum(body.speed ?? 0, 0, 45);
       if ([x, y, z, rot, speed].some((v) => v === null)) {
         sendJson(res, 400, { error: 'invalid state' }); return true;
       }
-      Object.assign(player, { x, y, z, rot, speed });
-      broadcast(room, { type: 'state', from, name, x, y, z, rot, speed,
-        veh: ['car', 'moto'].includes(body.veh) ? body.veh : null }, from);
+      const outfit = OUTFIT_IDS.has(body.outfit) ? body.outfit : (player.outfit ?? 'tee');
+      const weapon = WEAPON_IDS.has(body.weapon) ? body.weapon : (player.weapon ?? 'bow');
+      Object.assign(player, { x, y, z, rot, speed, outfit, weapon });
+      broadcast(room, { type: 'state', from, name, x, y, z, rot, speed, outfit, weapon,
+        veh: ['car', 'moto', 'truck'].includes(body.veh) ? body.veh : null }, from);
     } else if (type === 'action') {
       const text = cleanText(body.text, 120);
       if (text) broadcast(room, { type: 'action', from, name, text }, from);

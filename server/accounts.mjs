@@ -22,10 +22,12 @@ import { promisify } from 'node:util';
 const scryptAsync = promisify(scrypt);
 const USERNAME_RE = /^[\p{L}\p{N}_-]{3,24}$/u;
 const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp']);
-const INV_KEYS = ['wood', 'stone', 'fish', 'meat', 'grilledFish', 'stew', 'berry', 'hide'];
+const INV_KEYS = ['wood', 'stone', 'iron', 'ammo', 'fish', 'meat', 'grilledFish', 'stew', 'berry', 'hide'];
+const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper']);
+const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const MAX_BODY = 262_144; // saves with 500 builds fit comfortably
 const SESSION_TTL_MS = 180 * 24 * 3600_000; // stay logged in ~6 months
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 const clampNum = (v, lo, hi, dflt) => {
   const n = Number(v);
@@ -47,7 +49,7 @@ export function cleanSave(raw) {
   for (const b of Array.isArray(raw.builds) ? raw.builds.slice(0, 500) : []) {
     const type = b?.type ?? b?.piece;
     if (!BUILD_PIECES.has(type)) continue;
-    const x = clampNum(b.x, -130, 130, null); const z = clampNum(b.z, -130, 130, null);
+    const x = clampNum(b.x, -290, 290, null); const z = clampNum(b.z, -290, 290, null);
     const rot = clampNum(b.rot ?? 0, -7, 7, 0);
     if (x === null || z === null) continue;
     const item = { type, x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3) };
@@ -65,11 +67,19 @@ export function cleanSave(raw) {
     hunger: clampNum(raw.hunger, 0, 100, 100),
     day: Math.floor(clampNum(raw.day, 1, 999_999, 1)),
     time: clampNum(raw.time, 0, 24, 8),
-    weapon: raw.weapon === 'gun' ? 'gun' : 'bow',
+    weapon: raw.weapon === 'gun' ? 'rifle'
+      : (WEAPON_IDS.has(raw.weapon) ? raw.weapon : 'bow'),
+    weapons: [...new Set(['bow',
+      ...(Array.isArray(raw.weapons) ? raw.weapons.filter((w) => WEAPON_IDS.has(w)) : []),
+      ...(raw.weapon === 'gun' ? ['rifle'] : []),
+      ...(WEAPON_IDS.has(raw.weapon) ? [raw.weapon] : [])])],
+    outfit: OUTFIT_IDS.has(raw.outfit) ? raw.outfit : 'tee',
+    camMode: raw.camMode === 'first' ? 'first' : 'third',
+    fuel: clampNum(raw.fuel, 0, 100, 100),
     builds,
     pos: {
-      x: +clampNum(raw.pos?.x, -130, 130, 0).toFixed(2),
-      z: +clampNum(raw.pos?.z, -130, 130, 2).toFixed(2),
+      x: +clampNum(raw.pos?.x, -290, 290, 0).toFixed(2),
+      z: +clampNum(raw.pos?.z, -290, 290, 2).toFixed(2),
     },
   };
 }
