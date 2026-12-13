@@ -74,6 +74,172 @@ function demolishRefund(cost){
 function canDemolishPiece(owner,myName){ return !owner||owner===myName; }
 // __PURE_BUILD_END__
 
+
+// __PURE_ROAD_START__ (no DOM/THREE: extracted by tests/roads.test.mjs)
+// 2.0.0 roads: centreline paths are smoothed (Catmull-Rom), resampled at a
+// fixed step, given a smoothed bed profile, and built as terrain-conforming
+// ribbons (every cross-section vertex samples the ground). The old flat
+// boxes sat at midpoint height, so on any slope they floated or sank.
+function roadSamplePath(points,{closed=false,step=3,smooth=true}={}){
+  const pts=points.map(p=>({x:p[0],z:p[1]}));
+  let dense=[];
+  if(smooth&&pts.length>2){
+    const at=i=>closed?pts[(i%pts.length+pts.length)%pts.length]
+      :pts[Math.max(0,Math.min(pts.length-1,i))];
+    const spans=closed?pts.length:pts.length-1;
+    for(let i=0;i<spans;i++){
+      const p0=at(i-1),p1=at(i),p2=at(i+1),p3=at(i+2);
+      const n=Math.max(4,Math.ceil(Math.hypot(p2.x-p1.x,p2.z-p1.z)/1.2));
+      for(let j=0;j<n;j++){ const t=j/n,t2=t*t,t3=t2*t;
+        dense.push({x:.5*((2*p1.x)+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2
+                        +(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
+                    z:.5*((2*p1.z)+(-p0.z+p2.z)*t+(2*p0.z-5*p1.z+4*p2.z-p3.z)*t2
+                        +(-p0.z+3*p1.z-3*p2.z+p3.z)*t3)}); }
+    }
+    if(!closed) dense.push({...pts[pts.length-1]});
+  } else dense=pts.slice();
+  const out=[{...dense[0],s:0}]; let acc=0,next=step;
+  const segCount=closed?dense.length:dense.length-1;
+  for(let i=0;i<segCount;i++){
+    const a=dense[i],b=dense[(i+1)%dense.length];
+    const len=Math.hypot(b.x-a.x,b.z-a.z); if(len<1e-6) continue;
+    while(next<=acc+len){ const t=(next-acc)/len;
+      out.push({x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,s:next}); next+=step; }
+    acc+=len;
+  }
+  if(!closed){ const last=dense[dense.length-1];
+    if(Math.hypot(last.x-out[out.length-1].x,last.z-out[out.length-1].z)>.4)
+      out.push({...last,s:acc}); }
+  out.totalLength=acc;
+  return out;
+}
+// Smoothed bed profile: moving-average passes over the raw terrain height,
+// deviation capped so the road cuts/fills like a real graded bed instead of
+// copying every bump (or floating metres above a dip).
+function roadProfileHeights(samples,heightFn,{closed=false,window=4,passes=3,maxDev=1.8}={}){
+  const raw=samples.map(p=>heightFn(p.x,p.z));
+  let h=raw.slice();
+  for(let pass=0;pass<passes;pass++){
+    const src=h.slice();
+    h=src.map((_,i)=>{ let sum=0,n=0;
+      for(let k=-window;k<=window;k++){ const j=i+k;
+        if(closed){ sum+=src[(j%src.length+src.length)%src.length]; n++; }
+        else if(j>=0&&j<src.length){ sum+=src[j]; n++; } }
+      return sum/n; });
+  }
+  return h.map((v,i)=>Math.max(raw[i]-maxDev,Math.min(raw[i]+maxDev,v)));
+}
+// Limit longitudinal grade so the bed never steps/cliffs between samples
+// (steep hills, causeway edges): forward+backward relaxation passes.
+function roadGradeLimit(samples,beds,{closed=false,maxGrade=.17}={}){
+  const h=beds.slice(),n=h.length;
+  const dist=(i,j)=>Math.hypot(samples[j].x-samples[i].x,samples[j].z-samples[i].z)||3;
+  for(let pass=0;pass<3;pass++){
+    for(let i=1;i<n;i++){ const lim=maxGrade*dist(i-1,i);
+      h[i]=Math.max(h[i-1]-lim,Math.min(h[i-1]+lim,h[i])); }
+    for(let i=n-2;i>=0;i--){ const lim=maxGrade*dist(i,i+1);
+      h[i]=Math.max(h[i+1]-lim,Math.min(h[i+1]+lim,h[i])); }
+    if(closed&&n>2){ const lim=maxGrade*dist(n-1,0);
+      h[0]=Math.max(h[n-1]-lim,Math.min(h[n-1]+lim,h[0])); }
+  }
+  return h;
+}
+function roadTangent(samples,i,closed){
+  const n=samples.length;
+  const a=samples[closed?(i-1+n)%n:Math.max(0,i-1)];
+  const b=samples[closed?(i+1)%n:Math.min(n-1,i+1)];
+  const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz)||1;
+  return {tx:dx/len,tz:dz/len,nx:dz/len,nz:-dx/len};
+}
+// Terrain-conforming ribbon. cross = normalised offsets in [-.5,.5];
+// every vertex y = max(longitudinally-smoothed profile, ground+minLift)
+// so the surface never sinks under the terrain it crosses.
+function roadRibbonData(samples,width,heightFn,{closed=false,lift=.1,crown=.04,
+    cross=[-.5,-.25,0,.25,.5],crossColors=null,centerOffset=0,minLift=.05,
+    uScale=1/6,vScale=1/6,smoothWindow=2}={}){
+  const n=samples.length, rows=n+(closed?1:0), cols=cross.length;
+  const positions=[],uvs=[],colors=[],indices=[],rawY=[],groundY=[];
+  for(let r=0;r<rows;r++){
+    const i=r%n, sm=samples[i], tg=roadTangent(samples,i,closed);
+    const sDist=r<n?sm.s:(samples.totalLength||sm.s);
+    for(let c=0;c<cols;c++){
+      const off=centerOffset+cross[c]*width;
+      const x=sm.x+tg.nx*off, z=sm.z+tg.nz*off, g=heightFn(x,z);
+      const crownY=crown*(1-Math.pow(cross[c]*2,2));
+      positions.push(x,0,z); groundY.push(g); rawY.push(g+lift+crownY);
+      uvs.push((cross[c]+.5)*width*uScale,sDist*vScale);
+      const cc=crossColors?crossColors[c]:1; colors.push(cc,cc,cc);
+    }
+  }
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    let sum=0,cnt=0;
+    for(let k=-smoothWindow;k<=smoothWindow;k++){
+      let rr=r+k;
+      if(closed) rr=((rr%n)+n)%n;
+      else if(rr<0||rr>=rows) continue;
+      sum+=rawY[rr*cols+c]; cnt++;
+    }
+    const idx=r*cols+c;
+    positions[idx*3+1]=Math.max(Math.min(sum/cnt,rawY[idx]+.16),groundY[idx]+minLift);
+  }
+  for(let r=0;r<rows-1;r++) for(let c=0;c<cols-1;c++){
+    const a=r*cols+c,b=a+cols;
+    indices.push(a,b,a+1,b,b+1,a+1);
+  }
+  return {positions,uvs,colors,indices};
+}
+// Centre-line dashes as conforming quads laid along arc length.
+function roadDashData(samples,width,heightFn,{closed=false,lift=.16,
+    dashLen=2.4,gap=3.2}={}){
+  const positions=[],uvs=[],colors=[],indices=[];
+  const total=samples.totalLength||samples[samples.length-1].s;
+  const pointAt=s=>{
+    const ss=closed?((s%total)+total)%total:Math.max(0,Math.min(total,s));
+    let lo=0,hi=samples.length-1;
+    while(lo<hi){ const mid=(lo+hi)>>1;
+      if(samples[mid].s<ss) lo=mid+1; else hi=mid; }
+    const b=samples[lo],a=samples[Math.max(0,lo-1)];
+    const span=(b.s-a.s)||1,t=clamp((ss-a.s)/span,0,1);
+    const tg=roadTangent(samples,lo,closed);
+    return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,nx:tg.nx,nz:tg.nz};
+  };
+  for(let s=1;s+dashLen<total;s+=dashLen+gap){
+    const base=positions.length/3;
+    for(const ds of [0,dashLen]) for(const side of [-1,1]){
+      const p=pointAt(s+ds),x=p.x+p.nx*side*width/2,z=p.z+p.nz*side*width/2;
+      positions.push(x,heightFn(x,z)+lift,z);
+      uvs.push(side*.5+.5,(s+ds)/6); colors.push(1,1,1);
+    }
+    indices.push(base,base+2,base+1,base+2,base+3,base+1);
+  }
+  return {positions,uvs,colors,indices};
+}
+// Surface segments for player/vehicle height on the road deck.
+function roadSurfaceSegments(samples,width,lift,crown,closed){
+  const segs=[],n=samples.length,count=closed?n:n-1;
+  for(let i=0;i<count;i++){ const a=samples[i],b=samples[(i+1)%n];
+    segs.push({ax:a.x,az:a.z,bx:b.x,bz:b.z,
+      ha:(a.bed!=null?a.bed:0)+lift+crown,hb:(b.bed!=null?b.bed:0)+lift+crown,
+      bedA:a.bed!=null?a.bed:0,bedB:b.bed!=null?b.bed:0,
+      width}); }
+  return segs;
+}
+function roadSurfaceAtSegments(segs,x,z,groundFn){
+  let best=null;
+  for(const sg of segs){
+    const dx=sg.bx-sg.ax,dz=sg.bz-sg.az,len2=dx*dx+dz*dz||1;
+    const t=clamp(((x-sg.ax)*dx+(z-sg.az)*dz)/len2,0,1);
+    const px=sg.ax+dx*t,pz=sg.az+dz*t,lat=Math.hypot(x-px,z-pz);
+    if(lat>sg.width/2) continue;
+    const crownDrop=.045*Math.pow(2*lat/sg.width,2);
+    const y=sg.ha+(sg.hb-sg.ha)*t-crownDrop;
+    if(!best||lat<best.lat) best={y,lat,width:sg.width};
+  }
+  if(!best) return null;
+  return groundFn?Math.max(best.y,groundFn(x,z)+.07):best.y;
+}
+// __PURE_ROAD_END__
+
 // ---------- weapons (造槍: materials are deliberately cheap/abundant) ----------
 const WEAPONS = {
   bow:    {name:'獵弓',   icon:'🏹', dmg:1, cd:.85, range:40,  ammo:0, mag:null, reload:0,   desc:'安靜好用，箭不用錢、不用換彈'},
@@ -697,7 +863,7 @@ if('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSp
 $('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xc3cdd2, 110, 820); // 大地圖: fog hides far LOD pop-in
+scene.fog = new THREE.Fog(0xc8d2d4, 120, 880); // 大地圖: fog hides far LOD pop-in
 // Graphics-quality registry: filled in as decor is built, consumed by
 // applyGraphicsQuality() (defined after the props section) and exposed as
 // window.__dawnQualityObjects for the parent UI / auto-FPS scaler.
@@ -705,12 +871,12 @@ const dawnQualityObjects = { grass:null, flowers:null, bushes:null, decorRocks:n
   decorTrees:{}, foamRings:[], water:[], props:null, clouds:[] };
 const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, .1, 1400);
 
-const hemi = new THREE.HemisphereLight(0xcfe0ea, 0x4c5a3c, .78); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffe9c4, 2.4);
+const hemi = new THREE.HemisphereLight(0xcfe0ea, 0x4c5a3c, .62); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffe9c4, 2.65);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048,2048); // quality tiers retune
 sun.shadow.camera.left=-56; sun.shadow.camera.right=56; sun.shadow.camera.top=56; sun.shadow.camera.bottom=-56;
-sun.shadow.camera.far=340; sun.shadow.bias=-0.0004; sun.shadow.normalBias=.03;
+sun.shadow.camera.far=340; sun.shadow.bias=-0.00035; sun.shadow.normalBias=.055;
 sun.shadow.radius=6; // soft edge (PCFSoft)
 const dawnSunWarm=new THREE.Color(0xff9a56), dawnSunNoon=new THREE.Color(0xfff1d6);
 scene.add(sun); scene.add(sun.target);
@@ -734,6 +900,24 @@ const skyMat = new THREE.ShaderMaterial({
       gl_FragColor=vec4(c,1.0);}`
 });
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(760,24,16), skyMat));
+// Image-based lighting from a procedural sky gradient: paint/glass/metal
+// pick up sky+ground reflections instead of flat shading (big realism win,
+// one tiny PMREM bake at startup).
+try{
+  const envW=64,envH=32,envData=new Uint8Array(envW*envH*4);
+  for(let y=0;y<envH;y++){ const t=y/(envH-1); // 0=top sky .. 1=ground
+    const c=t<.5?[86+t*2*120,140+t*2*70,196+t*2*30]
+                :[206-(t-.5)*2*130,210-(t-.5)*2*120,196-(t-.5)*2*110];
+    for(let x=0;x<envW;x++){ const i=(y*envW+x)*4;
+      envData[i]=c[0]; envData[i+1]=c[1]; envData[i+2]=c[2]; envData[i+3]=255; } }
+  const envTex=new THREE.DataTexture(envData,envW,envH);
+  envTex.mapping=THREE.EquirectangularReflectionMapping;
+  envTex.colorSpace=THREE.SRGBColorSpace; envTex.needsUpdate=true;
+  const pmrem=new THREE.PMREMGenerator(renderer);
+  scene.environment=pmrem.fromEquirectangular(envTex).texture;
+  pmrem.dispose(); envTex.dispose();
+}catch(e){ /* flat lighting fallback */ }
+
 // sun disc + stars
 const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(15,40), new THREE.MeshBasicMaterial({color:0xfff6d8,fog:false,transparent:true,opacity:.95}));
 scene.add(sunDisc);
@@ -790,7 +974,7 @@ const grassTex=dawnTexture(512,(x,S,rnd)=>{
     x.quadraticCurveTo(px+lean*.4,py-len*.6,px+lean,py-len); x.stroke(); }
   for(let i=0;i<260;i++){ x.fillStyle='rgba(150,142,126,'+(.15+rnd()*.3)+')';
     x.beginPath(); x.ellipse(rnd()*S,rnd()*S,1+rnd()*2.6,1+rnd()*1.8,rnd()*3,0,6.29); x.fill(); }
-},{repeat:96});
+},{repeat:150});
 const dirtTex=dawnTexture(512,(x,S,rnd)=>{
   x.fillStyle='#8a6b48'; x.fillRect(0,0,S,S);
   dawnBlob(x,rnd,S,120,['rgba(112,84,54,','rgba(158,124,84,','rgba(96,72,46,','rgba(176,148,104,'],24,110,.14,.34);
@@ -866,6 +1050,36 @@ const concreteTex=dawnTexture(512,(x,S,rnd)=>{
   x.strokeStyle='rgba(120,122,118,.5)'; x.lineWidth=2.4;
   x.strokeRect(1,1,S-2,S-2); // expansion joint
 },{repeat:2});
+
+const asphaltTex=dawnTexture(512,(x,S,rnd)=>{ // worn asphalt: aggregate, patches, cracks, tar seams
+  x.fillStyle='#43474d'; x.fillRect(0,0,S,S);
+  dawnBlob(x,rnd,S,120,['rgba(52,56,62,','rgba(78,82,88,','rgba(62,64,66,','rgba(88,86,80,'],26,130,.16,.38);
+  dawnBlob(x,rnd,S,26,['rgba(34,36,40,'],40,120,.20,.42); // dark repair patches
+  for(let i=0;i<15000;i++){ // exposed aggregate grain
+    x.fillStyle=['rgba(24,26,30,','rgba(150,154,158,','rgba(104,108,112,','rgba(178,176,168,'][(rnd()*4)|0]
+      +(.14+rnd()*.4)+')';
+    x.beginPath(); x.arc(rnd()*S,rnd()*S,.6+rnd()*1.9,0,6.29); x.fill(); }
+  for(let i=0;i<34;i++){ // cracks
+    x.strokeStyle='rgba(18,19,22,'+(.28+rnd()*.4)+')'; x.lineWidth=.8+rnd()*1.6;
+    let px=rnd()*S,py=rnd()*S; x.beginPath(); x.moveTo(px,py);
+    for(let k=0;k<6;k++){ px+=(rnd()-.5)*70; py+=(rnd()-.5)*70; x.lineTo(px,py); } x.stroke(); }
+  for(let i=0;i<7;i++){ // tar seams
+    x.strokeStyle='rgba(16,17,20,.55)'; x.lineWidth=3+rnd()*4;
+    const py=rnd()*S; x.beginPath(); x.moveTo(0,py);
+    x.bezierCurveTo(S*.3,py+(rnd()-.5)*36,S*.7,py+(rnd()-.5)*36,S,py+(rnd()-.5)*20); x.stroke(); }
+  for(let i=0;i<900;i++){ // dust / dirt wash near edges of tile
+    x.fillStyle='rgba(150,130,96,'+(.05+rnd()*.14)+')';
+    x.beginPath(); x.arc(rnd()*S,rnd()*S,1+rnd()*4,0,6.29); x.fill(); }
+});
+const paintTex=dawnTexture(512,(x,S,rnd)=>{ // worn road paint (near-white, tinted)
+  x.fillStyle='#f2efe4'; x.fillRect(0,0,S,S);
+  dawnBlob(x,rnd,S,70,['rgba(196,192,178,','rgba(220,216,202,','rgba(168,164,150,'],20,90,.18,.4);
+  for(let i=0;i<5200;i++){ x.fillStyle='rgba('+(rnd()<.5?'90,92,94':'250,248,240')+','+(.10+rnd()*.3)+')';
+    x.beginPath(); x.arc(rnd()*S,rnd()*S,.6+rnd()*2.2,0,6.29); x.fill(); }
+  for(let i=0;i<26;i++){ x.strokeStyle='rgba(80,82,84,'+(.16+rnd()*.3)+')';
+    x.lineWidth=.8+rnd()*1.4; let px=rnd()*S,py=rnd()*S; x.beginPath(); x.moveTo(px,py);
+    for(let k=0;k<4;k++){ px+=(rnd()-.5)*56; py+=(rnd()-.5)*56; x.lineTo(px,py); } x.stroke(); }
+});
 const fabricTex=dawnTexture(512,(x,S,rnd)=>{ // near-white weave; tinted by outfit colour
   x.fillStyle='#f4f2ee'; x.fillRect(0,0,S,S);
   dawnBlob(x,rnd,S,60,['rgba(214,210,202,','rgba(232,228,220,'],30,110,.10,.24);
@@ -943,7 +1157,7 @@ const grassBladeTex=dawnTexture(512,(x,S,rnd)=>{
 });
 grassBladeTex.wrapS=grassBladeTex.wrapT=THREE.ClampToEdgeWrapping;
 const dawnTextures={grassTex,dirtTex,woodTex,barkTex,rockTex,roofTex,concreteTex,
-  fabricTex,camoTex,leafTex,canopyTex,hairTex,waterBumpTex,grassBladeTex};
+  fabricTex,camoTex,leafTex,canopyTex,hairTex,waterBumpTex,grassBladeTex,asphaltTex,paintTex};
 // legacy helper kept for any older call sites
 function noiseTexture(base,speck){ return dawnTexture(512,(x,S,rnd)=>{
   x.fillStyle=base; x.fillRect(0,0,S,S);
@@ -952,7 +1166,7 @@ function noiseTexture(base,speck){ return dawnTexture(512,(x,S,rnd)=>{
 
 // ---------- terrain ----------
 const gauss=(x,z,cx,cz,r)=>Math.exp(-((x-cx)**2+(z-cz)**2)/(r*r));
-function groundH(x,z){
+function terrainH(x,z){
   const dLake = Math.hypot(x-LAKE.x,z-LAKE.z);
   const dPond = Math.hypot(x-POND.x,z-POND.z);
   let h = Math.sin(x*.045)*Math.cos(z*.05)*2.2 + Math.sin(x*.013+2)*Math.cos(z*.017)*4.5
@@ -991,8 +1205,131 @@ function groundH(x,z){
   const edge = clamp((Math.hypot(x,z)-492)/46,0,1); h += edge*edge*26; // rim mountains
   return h;
 }
+
+// ---- 2.0.0 road network: graded beds + conforming ribbons ----
+// Path constants live here (before the terrain mesh) so groundH() can grade
+// the terrain toward each road's smoothed bed profile: cut through rises,
+// fill over dips, causeway over water. The ribbon then sits on that bed.
+const RING_ROAD_PTS=[];
+for(let i=0;i<72;i++){ const a=i/72*Math.PI*2;
+  RING_ROAD_PTS.push([Math.cos(a)*62,Math.sin(a)*52]); }
+const ROAD_LINES=[
+  [[52,18],[104,74],[146,128]],          // home -> 小鎮遺跡
+  [[-52,-14],[-104,-32],[-142,-44]],     // home -> 霧松森林
+  [[-18,-52],[-38,-118],[-50,-168]],     // home -> 曙光丘陵
+  [[54,-30],[108,-64],[148,-88]],        // home -> 花海草原
+  [[-46,38],[-108,84],[-152,116]],       // home -> 蘆葦湖
+  [[-8,54],[-24,112],[-36,154]],         // home -> 南邊牧場
+  [[-142,-44],[-104,-118],[-58,-168]],   // forest -> hills
+  [[148,-88],[162,10],[154,124]],        // flower -> town (east coast road)
+  [[-152,116],[-104,150],[-48,162]],     // pond -> meadow
+  [[-142,-44],[-238,-152],[-322,-252]],  // forest -> 雪峰山
+  [[148,-88],[242,-192],[326,-284]],     // flower -> 沙漠綠洲
+  [[-50,-168],[-6,-300],[62,-410]],      // hills -> 溫泉谷
+  [[-152,116],[-278,138],[-384,148]],    // pond -> 竹林溪谷
+  [[154,124],[292,152],[414,172]],       // town -> 漁村港口
+  [[154,124],[232,252],[296,356]],       // town -> 楓葉谷
+  [[-48,162],[-168,282],[-272,378]],     // meadow -> 古城遺跡
+  [[-36,154],[-6,302],[30,430]],         // meadow -> 大草原
+  [[326,-284],[196,-386],[80,-418]],     // desert -> onsen (north link)
+  [[414,172],[372,276],[306,360]],       // port -> maple (east link)
+  [[-384,148],[-352,272],[-292,380]],    // bamboo -> ruins (west link)
+  [[296,356],[168,424],[44,442]],        // maple -> prairie
+  [[30,430],[-140,428],[-272,392]],      // prairie -> ruins
+];
+const HIGHWAY=[];
+for(let i=0;i<140;i++){ const a=i/140*Math.PI*2;
+  HIGHWAY.push([Math.cos(a)*212,Math.sin(a)*196]); }
+const HIGHWAY2=[];
+for(let i=0;i<200;i++){ const a=i/200*Math.PI*2;
+  HIGHWAY2.push([Math.cos(a)*408,Math.sin(a)*392]); }
+const CONNECTOR_LINES=[
+  [[206,-4],[308,-2],[402,-2]],[[-206,6],[-308,4],[-402,4]],
+  [[-4,-192],[-2,-296],[0,-388]],[[8,192],[10,296],[12,388]],
+  [[150,-140],[286,-272]],[[150,140],[288,274]],
+  [[-150,-140],[-288,-274]],[[-150,140],[-288,274]],
+  [[62,0],[130,-6],[206,-4]],[[-62,0],[-132,10],[-206,6]],
+  [[0,-52],[-8,-126],[-4,-192]],[[6,52],[14,128],[8,192]],
+];
+const ROAD_PATHS=[
+  {pts:RING_ROAD_PTS,width:5.6,closed:true,smooth:false,lift:.09,paint:'yellow',kind:'ring'},
+  ...ROAD_LINES.map(pts=>({pts,width:5.8,closed:false,smooth:true,lift:.095,paint:'yellow',kind:'line'})),
+  {pts:HIGHWAY,width:8.8,closed:true,smooth:false,lift:.105,paint:'white',kind:'highway'},
+  {pts:HIGHWAY2,width:9.4,closed:true,smooth:false,lift:.11,paint:'white',kind:'highway'},
+  ...CONNECTOR_LINES.map(pts=>({pts,width:7.2,closed:false,smooth:true,lift:.1,paint:'white',kind:'connector'})),
+];
+const ROAD_CROWN=.045;
+for(const path of ROAD_PATHS){
+  path.samples=roadSamplePath(path.pts,{closed:path.closed,
+    step:path.width>=8?3.4:2.8,smooth:path.smooth});
+  const bed=roadProfileHeights(path.samples,terrainH,{closed:path.closed});
+  path.samples.forEach((sm,i)=>{
+    sm.bed=bed[i];
+    // causeway deck where the road crosses water (lake / pond / sea)
+    for(const w of [{...LAKE,level:.12},{...POND,level:.1},{...SEA,level:.08}])
+      if(Math.hypot(sm.x-w.x,sm.z-w.z)<w.r+2) sm.bed=Math.max(sm.bed,w.level+.42);
+  });
+  // iterate grade-limit <-> cut/fill cap so neither cliffs nor 15m trenches
+  let graded=path.samples.map(sm=>sm.bed);
+  for(let iter=0;iter<14;iter++){
+    graded=roadGradeLimit(path.samples,graded,{closed:path.closed});
+    graded=graded.map((v,i)=>{ const sm=path.samples[i],raw=terrainH(sm.x,sm.z);
+      let lo=raw-2.6; const hi=raw+2.6;
+      for(const w of [{...LAKE,level:.12},{...POND,level:.1},{...SEA,level:.08}]){
+        const wd=Math.hypot(sm.x-w.x,sm.z-w.z);
+        if(wd<w.r+18){ // ramp up to causeway deck before the shoreline
+          const k=clamp((w.r+18-wd)/20,0,1), smK=k*k*(3-2*k);
+          lo=Math.max(lo,lo+(w.level+.42-lo)*smK); } }
+      return Math.max(lo,Math.min(hi,v)); });
+  }
+  path.samples.forEach((sm,i)=>{ sm.bed=graded[i]; });
+  path.segments=roadSurfaceSegments(path.samples,path.width,path.lift,ROAD_CROWN,path.closed);
+}
+// spatial grid over road segments (grading, surface height, nearRoad)
+const ROAD_SEG_GRID=new Map(), ROAD_SEG_CELL=16;
+for(const path of ROAD_PATHS) for(const sg of path.segments){
+  const pad=sg.width/2+3.4;
+  const x0=Math.floor((Math.min(sg.ax,sg.bx)-pad)/ROAD_SEG_CELL),
+        x1=Math.floor((Math.max(sg.ax,sg.bx)+pad)/ROAD_SEG_CELL),
+        z0=Math.floor((Math.min(sg.az,sg.bz)-pad)/ROAD_SEG_CELL),
+        z1=Math.floor((Math.max(sg.az,sg.bz)+pad)/ROAD_SEG_CELL);
+  for(let cx=x0;cx<=x1;cx++) for(let cz=z0;cz<=z1;cz++){
+    const k=cx+','+cz;
+    if(!ROAD_SEG_GRID.has(k)) ROAD_SEG_GRID.set(k,[]);
+    ROAD_SEG_GRID.get(k).push(sg);
+  }
+}
+function roadSegCandidates(x,z){
+  return ROAD_SEG_GRID.get(Math.floor(x/ROAD_SEG_CELL)+','+Math.floor(z/ROAD_SEG_CELL))||[];
+}
+// nearest road bed at a point: {bed,width,lat} or null
+function roadBedAt(x,z){
+  let best=null;
+  for(const sg of roadSegCandidates(x,z)){
+    const dx=sg.bx-sg.ax,dz=sg.bz-sg.az,len2=dx*dx+dz*dz||1;
+    const t=clamp(((x-sg.ax)*dx+(z-sg.az)*dz)/len2,0,1);
+    const lat=Math.hypot(x-(sg.ax+dx*t),z-(sg.az+dz*t));
+    if(lat>sg.width/2+3.4) continue;
+    const bedY=sg.bedA+(sg.bedB-sg.bedA)*t;
+    if(!best||lat<best.lat) best={bed:bedY,width:sg.width,lat};
+  }
+  return best;
+}
+// deck height for player / vehicles (null off-road)
+function roadSurfaceH(x,z){
+  return roadSurfaceAtSegments(roadSegCandidates(x,z),x,z,groundH);
+}
+function groundH(x,z){
+  const t=terrainH(x,z), rb=roadBedAt(x,z);
+  if(!rb) return t;
+  const half=rb.width/2;
+  if(rb.lat<=half+.7) return rb.bed;                 // graded bed under deck
+  if(rb.lat>=half+3.4) return t;
+  const k=(rb.lat-half-.7)/2.7, sm=k*k*(3-2*k);      // embankment shoulder blend
+  return rb.bed+(t-rb.bed)*sm;
+}
 {
-  const geo = new THREE.PlaneGeometry(1180,1180,168,168); geo.rotateX(-Math.PI/2);
+  const geo = new THREE.PlaneGeometry(1180,1180,240,240); geo.rotateX(-Math.PI/2);
   const pos = geo.attributes.position, colors=[];
   const cGrass=new THREE.Color(0x5a7a44),cGrass2=new THREE.Color(0x74925a),cSand=new THREE.Color(0xcbb489),
         cRock=new THREE.Color(0x7e8286),cDeep=new THREE.Color(0x3d5c34),
@@ -1047,7 +1384,7 @@ function groundH(x,z){
   }
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3)); geo.computeVertexNormals();
   const ground=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,
-    color:0xc9cec0,map:grassTex,bumpMap:grassTex,bumpScale:.2,roughness:.97,metalness:0}));
+    color:0xc9cec0,map:grassTex,bumpMap:grassTex,bumpScale:.3,roughness:.97,metalness:0}));
   ground.receiveShadow=true; scene.add(ground);
   dawnQualityObjects.ground=ground;
   // soft dirt aprons around camp / town plaza / garden / parking
@@ -1055,9 +1392,18 @@ function groundH(x,z){
     roughness:1,transparent:true,opacity:.55,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-1});
   for(const [ax,az,ar] of [[4,6,5.2],[152,146,8.5],[-15,17,8],[19,-13,8.6],[146,136,4.4]]){
-    const ap=new THREE.Mesh(new THREE.CircleGeometry(ar,36),apronM);
-    ap.rotation.x=-Math.PI/2; ap.position.set(ax,groundH(ax,az)+.045,az);
-    ap.receiveShadow=true; scene.add(ap); }
+    const rings=[0,.4,.72,1],segN=30,posA=[],uvA=[],idxA=[];
+    rings.forEach(fr=>{ for(let i=0;i<segN;i++){ const a=i/segN*Math.PI*2;
+      const x=ax+Math.cos(a)*ar*fr,z=az+Math.sin(a)*ar*fr;
+      posA.push(x,groundH(x,z)+.045,z); uvA.push(x/5,z/5); } });
+    for(let ri=0;ri<rings.length-1;ri++) for(let i=0;i<segN;i++){
+      const a=ri*segN+i,b=ri*segN+(i+1)%segN; idxA.push(a,a+segN,b,b,a+segN,b+segN); }
+    const ag=new THREE.BufferGeometry();
+    ag.setAttribute('position',new THREE.Float32BufferAttribute(posA,3));
+    ag.setAttribute('uv',new THREE.Float32BufferAttribute(uvA,2));
+    ag.setIndex(idxA); ag.computeVertexNormals();
+    const ap=new THREE.Mesh(ag,apronM);
+    ap.receiveShadow=true; ap.renderOrder=1; scene.add(ap); }
 }
 // lake / pond / sea water: clearcoat sun glint + animated bump + shore foam
 const dawnWaterMat=(color,opacity)=>new THREE.MeshPhysicalMaterial({color,transparent:true,
@@ -1099,167 +1445,143 @@ function waterAt(x,z){
   for(const w of WATER_AREAS) if(Math.hypot(x-w.x,z-w.z)<w.r+2) return w;
   return null;
 }
-// road: oval loop of asphalt segments
-// 1.8.0 perf: every road segment/dash is collected and drawn as ONE
-// InstancedMesh each (was hundreds of individual meshes = draw calls).
-const ROAD_SEGS=[], ROAD_DASHES=[];
-const roadPts=[];
-for(let i=0;i<72;i++){ const a=i/72*Math.PI*2; roadPts.push(new THREE.Vector3(Math.cos(a)*62,0,Math.sin(a)*52)); }
+// 2.0.0 road meshes: merged terrain-conforming ribbons (shoulder dirt,
+// asphalt deck, worn edge lines, centre dashes, intersection discs).
+// ~6 draw calls total, no floating/sunk flat boxes, no z-fighting
+// (staggered lifts + polygon offset + render order).
 {
-  const roadMat=new THREE.MeshStandardMaterial({color:0x565b62,map:concreteTex,bumpMap:concreteTex,bumpScale:.06,roughness:.92});
-  const lineMat=new THREE.MeshBasicMaterial({color:0xf5d76e});
-  const ringPts=roadPts.slice();
-  for(let i=0;i<ringPts.length;i++){
-    const p=ringPts[i], q=ringPts[(i+1)%ringPts.length];
-    const len=p.distanceTo(q), mx=(p.x+q.x)/2, mz=(p.z+q.z)/2;
-    const rot=Math.atan2(q.x-p.x,q.z-p.z);
-    ROAD_SEGS.push({x:mx,y:groundH(mx,mz)+.07,z:mz,rot,w:5.4,len:len+.4});
-    if(i%2===0) ROAD_DASHES.push({x:mx,y:groundH(mx,mz)+.12,z:mz,rot,len:1.6});
+  const buckets={shoulder:[],asphalt:[],paintYellow:[],paintWhite:[],disc:[]};
+  const pushData=(bucket,data)=>{
+    const arr=buckets[bucket],base=arr.positions?arr.positions.length/3:0;
+    if(!arr.positions){ arr.positions=[];arr.uvs=[];arr.colors=[];arr.indices=[]; }
+    arr.positions.push(...data.positions); arr.uvs.push(...data.uvs);
+    arr.colors.push(...data.colors);
+    for(const i of data.indices) arr.indices.push(i+base);
+  };
+  const cross7=[-.5,-.34,-.17,0,.17,.34,.5];
+  const asphaltShade=[.9,.8,.94,1,.94,.8,.9];       // wheel-track darkening
+  const shoulderShade=[.62,.88,1,1,.88,.62];
+  for(const path of ROAD_PATHS){
+    const sm=path.samples,w=path.width;
+    pushData('shoulder',roadRibbonData(sm,w+3,groundH,{closed:path.closed,
+      lift:.035,crown:0,cross:[-.5,-.36,-.18,0,.18,.36,.5].slice(0,6).concat(.5),
+      crossColors:shoulderShade.concat(.62),minLift:.025,uScale:1/5,vScale:1/5}));
+    pushData('asphalt',roadRibbonData(sm,w,groundH,{closed:path.closed,
+      lift:path.lift,crown:ROAD_CROWN,cross:cross7,crossColors:asphaltShade,
+      minLift:.06}));
+    const paintBucket=path.paint==='yellow'?'paintYellow':'paintWhite';
+    for(const side of [-1,1]) // worn edge lines
+      pushData(paintBucket,roadRibbonData(sm,.18,groundH,{closed:path.closed,
+        lift:path.lift+.028,crown:.004,cross:[-.5,.5],
+        centerOffset:side*(w/2-.34),minLift:.09,uScale:1,vScale:1/3}));
+    pushData(paintBucket,roadDashData(sm,path.kind==='highway'?.3:.26,groundH,
+      {closed:path.closed,lift:path.lift+ROAD_CROWN+.03,
+       dashLen:path.kind==='highway'?3:2.4,gap:path.kind==='highway'?4.4:3.4}));
   }
-}
-// Inter-zone roads: home <-> every zone, so driving/riding tours the map.
-const ROAD_LINES=[
-  [[52,18],[104,74],[146,128]],          // home -> 小鎮遺跡
-  [[-52,-14],[-104,-32],[-142,-44]],     // home -> 霧松森林
-  [[-18,-52],[-38,-118],[-50,-168]],     // home -> 曙光丘陵
-  [[54,-30],[108,-64],[148,-88]],        // home -> 花海草原
-  [[-46,38],[-108,84],[-152,116]],       // home -> 蘆葦湖
-  [[-8,54],[-24,112],[-36,154]],         // home -> 南邊牧場
-  [[-142,-44],[-104,-118],[-58,-168]],   // forest -> hills
-  [[148,-88],[162,10],[154,124]],        // flower -> town (east coast road)
-  [[-152,116],[-104,150],[-48,162]],     // pond -> meadow
-  // ---- 1.8.0 outer spokes ----
-  [[-142,-44],[-238,-152],[-322,-252]],  // forest -> 雪峰山
-  [[148,-88],[242,-192],[326,-284]],     // flower -> 沙漠綠洲
-  [[-50,-168],[-6,-300],[62,-410]],      // hills -> 溫泉谷
-  [[-152,116],[-278,138],[-384,148]],    // pond -> 竹林溪谷
-  [[154,124],[292,152],[414,172]],       // town -> 漁村港口
-  [[154,124],[232,252],[296,356]],       // town -> 楓葉谷
-  [[-48,162],[-168,282],[-272,378]],     // meadow -> 古城遺跡
-  [[-36,154],[-6,302],[30,430]],         // meadow -> 大草原
-  [[326,-284],[196,-386],[80,-418]],     // desert -> onsen (north link)
-  [[414,172],[372,276],[306,360]],       // port -> maple (east link)
-  [[-384,148],[-352,272],[-292,380]],    // bamboo -> ruins (west link)
-  [[296,356],[168,424],[44,442]],        // maple -> prairie
-  [[30,430],[-140,428],[-272,392]],      // prairie -> ruins
-];
-{
-  const roadMat=new THREE.MeshStandardMaterial({color:0x5d626a,map:concreteTex,bumpMap:concreteTex,bumpScale:.06,roughness:.92});
-  const lineMat=new THREE.MeshBasicMaterial({color:0xf5d76e});
-  const segGeo=new THREE.BoxGeometry(5.6,.09,1); // scaled per segment (shared geo)
-  const dashGeo=new THREE.BoxGeometry(.28,.1,1.7);
-  for(const line of ROAD_LINES){
-    for(let sIdx=0;sIdx<line.length-1;sIdx++){
-      const [ax,az]=line[sIdx],[bx,bz]=line[sIdx+1];
-      const steps=Math.ceil(Math.hypot(bx-ax,bz-az)/6);
-      for(let i=0;i<steps;i++){
-        const x=ax+(bx-ax)*(i+.5)/steps, z=az+(bz-az)*(i+.5)/steps;
-        const rot=Math.atan2(bx-ax,bz-az);
-        ROAD_SEGS.push({x,y:groundH(x,z)+.08,z,rot,w:5.6,
-          len:Math.hypot(bx-ax,bz-az)/steps+.5});
-        roadPts.push(new THREE.Vector3(x,0,z));
-        if(i%2===0) ROAD_DASHES.push({x,y:groundH(x,z)+.13,z,rot,len:1.7});
-      }
+  // intersection discs cover ribbon seams where paths join/cross
+  const junctions=[];
+  for(const path of ROAD_PATHS){
+    if(path.closed) continue;
+    for(const end of [path.pts[0],path.pts[path.pts.length-1]]){
+      const found=junctions.find(j=>Math.hypot(j.x-end[0],j.z-end[1])<7);
+      if(found) found.r=Math.max(found.r,path.width/2+.6);
+      else junctions.push({x:end[0],z:end[1],r:path.width/2+.6});
     }
   }
-}
-// 高速公路大環線 (ETS-style long loop) + connectors to the inner ring.
-const HIGHWAY=[];
-for(let i=0;i<140;i++){ const a=i/140*Math.PI*2;
-  HIGHWAY.push([Math.cos(a)*212,Math.sin(a)*196]); }
-// 1.8.0 外環公路: second, much bigger ring linking the outer zones
-const HIGHWAY2=[];
-for(let i=0;i<200;i++){ const a=i/200*Math.PI*2;
-  HIGHWAY2.push([Math.cos(a)*408,Math.sin(a)*392]); }
-{
-  const roadMat=new THREE.MeshStandardMaterial({color:0x4c5158,map:concreteTex,bumpMap:concreteTex,bumpScale:.06,roughness:.9});
-  const lineMat=new THREE.MeshBasicMaterial({color:0xffffff});
-  const segGeo=new THREE.BoxGeometry(8.6,.1,1);
-  const dashGeo=new THREE.BoxGeometry(.3,.11,2.2);
-  const drawSeg=(ax,az,bx,bz,width)=>{
-    const len=Math.hypot(bx-ax,bz-az);
-    const mx=(ax+bx)/2,mz=(az+bz)/2;
-    ROAD_SEGS.push({x:mx,y:groundH(mx,mz)+.09,z:mz,
-      rot:Math.atan2(bx-ax,bz-az),w:width,len:len+.6});
-    roadPts.push(new THREE.Vector3(mx,0,mz));
+  for(const [jx,jz] of [[62,0],[-62,0],[0,-52],[6,52],[206,-4],[-206,6],
+      [-4,-192],[8,192],[402,-2],[-402,4],[0,-388],[12,388]])
+    if(!junctions.some(j=>Math.hypot(j.x-jx,j.z-jz)<7))
+      junctions.push({x:jx,z:jz,r:4.6});
+  for(const j of junctions){
+    const rings=[0,.45,.78,1],segN=22,positions=[],uvs=[],colors=[],indices=[];
+    rings.forEach((fr,ri)=>{
+      for(let i=0;i<segN;i++){ const a=i/segN*Math.PI*2;
+        const x=j.x+Math.cos(a)*j.r*fr,z=j.z+Math.sin(a)*j.r*fr;
+        const lift=ri===rings.length-1?.1:.165;    // feathered rim
+        positions.push(x,groundH(x,z)+lift,z);
+        uvs.push((x-j.x)/6,(z-j.z)/6); colors.push(.96,.96,.96); }
+    });
+    for(let ri=0;ri<rings.length-1;ri++) for(let i=0;i<segN;i++){
+      const a=ri*segN+i,b=ri*segN+(i+1)%segN,c=a+segN,d=b+segN;
+      indices.push(a,c,b,b,c,d);
+    }
+    pushData('disc',{positions,uvs,colors,indices});
+  }
+  const roadMats={
+    shoulder:new THREE.MeshStandardMaterial({map:dirtTex,bumpMap:dirtTex,
+      bumpScale:.12,roughness:1,vertexColors:true,transparent:true,opacity:.92,
+      depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),
+    asphalt:new THREE.MeshStandardMaterial({map:asphaltTex,bumpMap:asphaltTex,
+      bumpScale:.14,roughness:.94,metalness:0,vertexColors:true,
+      polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
+    paintYellow:new THREE.MeshStandardMaterial({color:0xe8c84a,map:paintTex,
+      roughness:.62,vertexColors:true,polygonOffset:true,
+      polygonOffsetFactor:-4,polygonOffsetUnits:-4}),
+    paintWhite:new THREE.MeshStandardMaterial({color:0xf4f1e6,map:paintTex,
+      roughness:.62,vertexColors:true,polygonOffset:true,
+      polygonOffsetFactor:-4,polygonOffsetUnits:-4}),
+    disc:new THREE.MeshStandardMaterial({map:asphaltTex,bumpMap:asphaltTex,
+      bumpScale:.12,roughness:.94,vertexColors:true,polygonOffset:true,
+      polygonOffsetFactor:-3,polygonOffsetUnits:-3}),
   };
-  for(let i=0;i<HIGHWAY.length;i++){
-    const [ax,az]=HIGHWAY[i],[bx,bz]=HIGHWAY[(i+1)%HIGHWAY.length];
-    drawSeg(ax,az,bx,bz,8.6);
-    if(i%2===0) ROAD_DASHES.push({x:ax,y:groundH(ax,az)+.15,z:az,
-      rot:Math.atan2(bx-ax,bz-az),len:2.2});
+  const roadMeshes={};
+  const renderOrder={shoulder:1,asphalt:2,disc:3,paintYellow:4,paintWhite:4};
+  for(const [name,data] of Object.entries(buckets)){
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(data.positions,3));
+    geo.setAttribute('uv',new THREE.Float32BufferAttribute(data.uvs,2));
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(data.colors,3));
+    geo.setIndex(data.indices); geo.computeVertexNormals();
+    const mesh=new THREE.Mesh(geo,roadMats[name]);
+    mesh.receiveShadow=true; mesh.frustumCulled=false;
+    mesh.renderOrder=renderOrder[name];
+    scene.add(mesh); roadMeshes[name]=mesh;
   }
-  // outer ring + spokes inner-highway -> outer ring
-  for(let i=0;i<HIGHWAY2.length;i++){
-    const [ax,az]=HIGHWAY2[i],[bx,bz]=HIGHWAY2[(i+1)%HIGHWAY2.length];
-    drawSeg(ax,az,bx,bz,9.2);
-    if(i%2===0) ROAD_DASHES.push({x:ax,y:groundH(ax,az)+.15,z:az,
-      rot:Math.atan2(bx-ax,bz-az),len:2.4});
-  }
-  for(const line of [[[206,-4],[308,-2],[402,-2]],[[-206,6],[-308,4],[-402,4]],
-                     [[-4,-192],[-2,-296],[0,-388]],[[8,192],[10,296],[12,388]],
-                     [[150,-140],[286,-272]],[[150,140],[288,274]],
-                     [[-150,-140],[-288,-274]],[[-150,140],[-288,274]]]){
-    for(let i=0;i<line.length-1;i++) drawSeg(...line[i],...line[i+1],7.4);
-  }
-  // connectors: inner ring -> highway (E/W/N/S)
-  for(const line of [[[62,0],[130,-6],[206,-4]],[[-62,0],[-132,10],[-206,6]],
-                     [[0,-52],[-8,-126],[-4,-192]],[[6,52],[14,128],[8,192]]]){
-    for(let i=0;i<line.length-1;i++) drawSeg(...line[i],...line[i+1],7);
-  }
-  // guardrail posts + streetlights along highway (instanced, cheap)
+  dawnQualityObjects.roads={...roadMeshes,
+    vertexCount:buckets.asphalt.positions.length/3,
+    pathCount:ROAD_PATHS.length};
+  // guardrail posts + streetlights along the inner highway (instanced)
   const postI=new THREE.InstancedMesh(new THREE.BoxGeometry(.16,.75,.16),
     new THREE.MeshStandardMaterial({color:0xb9c2cc,metalness:.6,roughness:.4}),HIGHWAY.length*2);
+  const railMat=new THREE.MeshStandardMaterial({color:0xaeb8c2,metalness:.65,roughness:.38});
+  const railI=new THREE.InstancedMesh(new THREE.BoxGeometry(.07,.3,1),railMat,HIGHWAY.length*2);
   const poleI=new THREE.InstancedMesh(new THREE.CylinderGeometry(.07,.09,5.6,6),
     new THREE.MeshStandardMaterial({color:0x4a5568,metalness:.6,roughness:.5}),70);
   const headI=new THREE.InstancedMesh(new THREE.BoxGeometry(.9,.14,.3),
     new THREE.MeshBasicMaterial({color:0xffe9b0}),70);
-  const m4=new THREE.Matrix4(); let pi=0,li=0;
+  const m4=new THREE.Matrix4(),q4=new THREE.Quaternion(),e4=new THREE.Euler(),
+        v4=new THREE.Vector3(),sc4=new THREE.Vector3();
+  let pi=0,li=0;
   HIGHWAY.forEach(([x,z],i)=>{
     const [nx,nz]=HIGHWAY[(i+1)%HIGHWAY.length];
     const ang=Math.atan2(nx-x,nz-z), px=Math.cos(ang), pz=-Math.sin(ang);
-    for(const side of [-4.6,4.6]){
-      m4.makeRotationY(ang); m4.setPosition(x+px*side,groundH(x+px*side,z+pz*side)+.4,z+pz*side);
-      postI.setMatrixAt(pi++,m4);
+    const segLen=Math.hypot(nx-x,nz-z);
+    for(const side of [-5.1,5.1]){
+      const gx=x+px*side,gz=z+pz*side,gy=groundH(gx,gz);
+      m4.makeRotationY(ang); m4.setPosition(gx,gy+.38,gz);
+      postI.setMatrixAt(pi,m4);
+      e4.set(0,ang,0); q4.setFromEuler(e4);
+      m4.compose(v4.set(gx+px*Math.sign(side)*.08,gy+.66,gz+pz*Math.sign(side)*.08),
+        q4,sc4.set(1,1,segLen+.15));
+      railI.setMatrixAt(pi,m4); pi++;
     }
     if(i%2===0&&li<70){
-      const lx=x+px*5.4,lz=z+pz*5.4,ly=groundH(lx,lz);
+      const lx=x+px*5.9,lz=z+pz*5.9,ly=groundH(lx,lz);
       m4.identity(); m4.setPosition(lx,ly+2.8,lz); poleI.setMatrixAt(li,m4);
       m4.makeRotationY(ang); m4.setPosition(lx-px*.5,ly+5.6,lz-pz*.5); headI.setMatrixAt(li,m4);
       li++;
     }
   });
   poleI.count=headI.count=li;
-  scene.add(postI,poleI,headI);
-}
-{ // build ALL roads as 2 instanced meshes (huge draw-call saving)
-  const segI=new THREE.InstancedMesh(new THREE.BoxGeometry(1,.09,1),
-    new THREE.MeshStandardMaterial({color:0x565b62,map:concreteTex,bumpMap:concreteTex,bumpScale:.06,roughness:.92}),
-    ROAD_SEGS.length);
-  const dashI=new THREE.InstancedMesh(new THREE.BoxGeometry(.3,.11,1),
-    new THREE.MeshBasicMaterial({color:0xf5d76e}),ROAD_DASHES.length);
-  const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),
-        v=new THREE.Vector3(),sc=new THREE.Vector3();
-  ROAD_SEGS.forEach((r,i)=>{ e.set(0,r.rot,0); q.setFromEuler(e);
-    m4.compose(v.set(r.x,r.y,r.z),q,sc.set(r.w,1,r.len)); segI.setMatrixAt(i,m4); });
-  ROAD_DASHES.forEach((r,i)=>{ e.set(0,r.rot,0); q.setFromEuler(e);
-    m4.compose(v.set(r.x,r.y,r.z),q,sc.set(1,1,r.len)); dashI.setMatrixAt(i,m4); });
-  segI.receiveShadow=true; segI.frustumCulled=false; dashI.frustumCulled=false;
-  scene.add(segI,dashI);
-  dawnQualityObjects.roads={segI,dashI,segCount:ROAD_SEGS.length,dashCount:ROAD_DASHES.length};
+  postI.castShadow=railI.castShadow=true;
+  scene.add(postI,railI,poleI,headI);
 }
 const GAS_STATIONS=[{x:24,z:-16,name:'湖邊加油站'},{x:138,z:118,name:'小鎮加油站'},
   {x:404,z:150,name:'漁村加油站'},{x:-262,z:368,name:'古城加油站'},
   {x:312,z:-272,name:'綠洲加油站'},{x:-368,z:128,name:'竹林加油站'}];
-const ROAD_GRID=(()=>{ const g=new Map();
-  for(const p of roadPts){ const k=Math.floor(p.x/24)+','+Math.floor(p.z/24);
-    if(!g.has(k)) g.set(k,[]); g.get(k).push(p); } return g; })();
 function nearRoad(x,z){
-  const cx=Math.floor(x/24),cz=Math.floor(z/24);
-  for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++){
-    const cell=ROAD_GRID.get((cx+i)+','+(cz+j)); if(!cell) continue;
-    for(const p of cell) if(Math.hypot(p.x-x,p.z-z)<6) return true;
-  } return false;
+  const rb=roadBedAt(x,z);
+  return !!rb&&rb.lat<=rb.width/2+1.1;
 }
 
 // ---------- materials / builders ----------
@@ -2050,16 +2372,16 @@ function dawnLampPost(x,z){
 const DAWN_QUALITY_LEVELS={
   low:   {pixelRatio:1.15,shadow:512, shadowExtent:40, fogNear:80,  fogFar:430,
           grass:.3,bushes:.38,rocks:.38,flowers:.38,decorLayers:false,props:true,
-          waterOpacity:.66,exposure:1.02,cull:150},
+          waterOpacity:.66,exposure:1.02,cull:150,roadDetail:false},
   medium:{pixelRatio:1.5, shadow:1024,shadowExtent:48, fogNear:100, fogFar:640,
           grass:.62,bushes:.68,rocks:.68,flowers:.68,decorLayers:true,props:true,
-          waterOpacity:.72,exposure:1.05,cull:210},
+          waterOpacity:.72,exposure:1.05,cull:210,roadDetail:true},
   high:  {pixelRatio:2,   shadow:2048,shadowExtent:56, fogNear:120, fogFar:880,
           grass:1,bushes:1,rocks:1,flowers:1,decorLayers:true,props:true,
-          waterOpacity:.76,exposure:1.07,cull:300},
+          waterOpacity:.76,exposure:1.08,cull:300,roadDetail:true},
   ultra: {pixelRatio:2.5, shadow:2048,shadowExtent:66, fogNear:140, fogFar:1150,
           grass:1,bushes:1,rocks:1,flowers:1,decorLayers:true,props:true,
-          waterOpacity:.8,exposure:1.1,cull:420},
+          waterOpacity:.8,exposure:1.11,cull:420,roadDetail:true},
 };
 let dawnQualityLevel='high';
 let dawnCullDist=300;
@@ -2092,6 +2414,9 @@ function applyGraphicsQuality(level='high'){
   if(dt2.cone2) dt2.cone2.visible=q.decorLayers;
   if(dt2.ball2) dt2.ball2.visible=q.decorLayers;
   if(dawnQualityObjects.props) dawnQualityObjects.props.visible=q.props;
+  const rd=dawnQualityObjects.roads||{};
+  if(rd.shoulder) rd.shoulder.visible=q.roadDetail;   // low tier: deck+paint only
+  if(rd.disc) rd.disc.visible=q.roadDetail;
   for(const w of dawnQualityObjects.water||[])
     if(w.material) w.material.opacity=q.waterOpacity;
   return {level:name,...q};
@@ -2975,7 +3300,7 @@ animals.push(makeBoar(36,422)); animals.push(makeBoar(-286,366));
 // ---------- vehicles ----------
 function makeCar(color=0xc23b3b,model=null){
   const g=new THREE.Group();
-  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.25,metalness:.55,clearcoat:.7});
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.22,metalness:.35,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.25});
   const body=box(1.85,.55,4.3,paint,0,.62,0); g.add(body);
   const nose=box(1.8,.34,1.1,paint,0,.5,2.35); nose.rotation.x=.1; g.add(nose);
   const style=model?.style||'hatch';
@@ -3016,7 +3341,7 @@ function makeCar(color=0xc23b3b,model=null){
 }
 function makeMotorcycle(color=0x2456a8,model=null){
   const g=new THREE.Group();
-  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.3,metalness:.5,clearcoat:.6});
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.24,metalness:.35,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.25});
   const chrome=new THREE.MeshStandardMaterial({color:0xd6dbe2,roughness:.25,metalness:.85});
   const style=model?.style||'scooter';
   const tank=sph(.3,paint,0,.86,.18); tank.scale.set(.85,.75,1.7); g.add(tank);
@@ -3044,7 +3369,7 @@ function makeMotorcycle(color=0x2456a8,model=null){
 }
 function makeTruck(color=0x2e7d6b,model=null){
   const g=new THREE.Group();
-  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.3,metalness:.5,clearcoat:.6});
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.24,metalness:.35,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.25});
   // cab
   g.add(box(2.35,1.15,1.9,paint,0,1.05,2.55));
   g.add(box(2.3,1.25,1.75,paint,0,2.2,2.45));
@@ -3103,7 +3428,7 @@ function makeTruck(color=0x2e7d6b,model=null){
 }
 function makeYacht(color=0xf2f0ea,model=null){
   const g=new THREE.Group();
-  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.28,metalness:.35,clearcoat:.7});
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.22,metalness:.35,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.25});
   const dark=new THREE.MeshStandardMaterial({color:0x22303e,roughness:.55,metalness:.4});
   const style=model?.style||'yacht';
   // hull: tapered bow via scaled boxes + wedge
@@ -3158,7 +3483,7 @@ function makeYacht(color=0xf2f0ea,model=null){
 }
 function makePlane(color=0xf2f0ea,model=null){
   const g=new THREE.Group();
-  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.3,metalness:.4,clearcoat:.6});
+  const paint=new THREE.MeshPhysicalMaterial({color,roughness:.24,metalness:.35,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.25});
   const dark=new THREE.MeshStandardMaterial({color:0x23262e,roughness:.55,metalness:.5});
   const style=model?.style||'cessna';
   // fuselage
@@ -3730,6 +4055,8 @@ function inRectXZ(x,z,cx,cz,hw,hd,rot=0){
 }
 function surfaceH(x,z){
   let h=groundH(x,z);
+  if(typeof roadSurfaceH==='function'){ const rh=roadSurfaceH(x,z);
+    if(rh!=null) h=Math.max(h,rh); }                    // road deck
   if(inRectXZ(x,z,PARKING_POS.x,PARKING_POS.z,7.5,5.5))
     h=Math.max(h,PARKING_BASE_Y+.14);                    // 停車地坪頂面
   if(inRectXZ(x,z,GARDEN_POS.x,GARDEN_POS.z,7.25,5.5)){
