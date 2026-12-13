@@ -62,8 +62,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
 .outfitBtn .sw{display:block;height:12px;border-radius:6px;margin:0 8px 6px;border:1px solid rgba(255,255,255,.35)}
 .outfitBtn.sel{border-color:#ffd98a;background:rgba(120,85,20,.75)}
 @media(pointer:coarse){#joystick{display:block}#touchBtns{display:flex}#weaponLabel{display:none}#inventory{bottom:auto;top:150px;max-width:56vw}.invItem{font-size:12px;padding:4px 7px}#minimap{width:92px;height:92px}#topBtns{top:116px}}
-#startScreen{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,rgba(255,150,80,.20),rgba(5,15,35,.55));padding:16px}
-.startCard{width:min(420px,94vw);background:rgba(8,22,42,.88);border:1px solid rgba(255,217,138,.5);border-radius:26px;padding:28px 26px;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.6);backdrop-filter:blur(12px)}
+#startScreen{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-start;justify-content:center;background:linear-gradient(180deg,rgba(255,150,80,.20),rgba(5,15,35,.55));padding:16px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+.startCard{width:min(420px,94vw);margin:auto;background:rgba(8,22,42,.88);border:1px solid rgba(255,217,138,.5);border-radius:26px;padding:28px 26px;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.6);backdrop-filter:blur(12px);touch-action:pan-y}
 .startCard .sun{font-size:52px}
 .startCard h1{margin:4px 0;font-size:42px;letter-spacing:8px;color:#ffd98a;text-shadow:0 4px 24px rgba(255,160,60,.45)}
 .startCard .sub{color:#d8eaff;line-height:1.7;margin:8px 0 18px}
@@ -72,7 +72,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
 .startCard label.check{display:flex;gap:8px;align-items:center;font-size:14px}
 #startBtn{width:100%;padding:15px;margin-top:14px;border:none;border-radius:14px;background:linear-gradient(90deg,#ff9966,#ffd200);color:#402600;font-size:19px;font-weight:900;letter-spacing:2px;cursor:pointer;box-shadow:0 10px 30px rgba(255,160,60,.35)}
 .startCard .note{font-size:12px;color:#93aecf;margin:14px 0 0}
-</style>
 #saveLabel{font-size:12px;color:#ffd98a}
 #accountBox{margin-top:16px;border-top:1px solid rgba(255,217,138,.3);padding-top:14px;text-align:left}
 #accountStatus{font-size:13px;color:#cfe6ff;line-height:1.6}
@@ -82,7 +81,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
 #logoutBtn{width:100%;margin-top:10px;padding:11px;border-radius:12px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.10);color:#fff;font-size:14px;cursor:pointer}
 #accountMsg{font-size:13px;color:#9fd8b4;margin-top:9px;min-height:18px;line-height:1.5}
 #accountMsg.err{color:#ff9d9d}
-.startCard{max-height:94vh;overflow-y:auto}
+.startCard input{user-select:text;-webkit-user-select:text}
 
 #driveHud{position:absolute;right:18px;bottom:max(64px,env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;background:rgba(8,20,38,.68);border:1px solid rgba(255,217,138,.4);border-radius:16px;padding:10px 14px;backdrop-filter:blur(8px)}
 #gearBox{font-size:34px;font-weight:900;color:#ffd98a;width:40px;text-align:center}
@@ -197,3 +196,19 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1626;font-family:"N
 #bodyStatus{font-size:13px;color:#ffe9b8;margin-top:5px;font-weight:700}
 #statusCard{min-width:238px}
 @media(max-width:640px){#statusCard{transform:scale(.82);transform-origin:top left}}
+
+/* ---- start screen: landscape phones must scroll to account login ---- */
+@media(max-height:560px){
+  #startScreen{padding:8px 12px}
+  .startCard{width:min(560px,96vw);padding:14px 22px;border-radius:20px}
+  .startCard .sun{display:none}
+  .startCard h1{font-size:30px;letter-spacing:6px;margin:0}
+  .startCard .sub{margin:4px 0 8px;line-height:1.45;font-size:14px}
+  .startCard .sub br{display:none}
+  .startCard label{margin:7px 0}
+  .startCard input:not([type=checkbox]){padding:9px 12px;margin-top:3px}
+  #startBtn{padding:11px;margin-top:9px;font-size:17px}
+  #accountBox{margin-top:10px;padding-top:10px}
+  .accountBtns button{padding:10px}
+  .startCard .note{margin-top:9px;padding-bottom:4px}
+}
