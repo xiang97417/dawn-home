@@ -18,7 +18,7 @@ const MIME = {
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
 };
 // Only game assets are public; server code / docs / dotfiles are not.
-const PUBLIC_FILES = new Set(['index.html', 'game.js', 'style.css', 'config.js', 'manifest.webmanifest']);
+const PUBLIC_FILES = new Set(['index.html', 'game.js', 'style.css', 'config.js', 'manifest.webmanifest', 'sw.js']);
 const isPublic = (rel) => PUBLIC_FILES.has(rel)
   || (rel.startsWith('vendor/') && !rel.includes('..'))
   || (rel.startsWith('assets/') && !rel.includes('..'));
