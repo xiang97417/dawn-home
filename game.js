@@ -637,7 +637,7 @@ function applySaveData(sv){
       placed.length = 0;
       for(const b of sv.builds||[]) if(BUILD_DEFS[b.type]) addPlaced(b.type,b.x,b.z,b.rot||0,false);
     }
-    if(sv.pos && typeof player!=='undefined' && player) player.position.set(sv.pos.x,0,sv.pos.z);
+    if(sv.pos && typeof player!=='undefined' && player){ const sy=typeof surfaceH==='function'?surfaceH(sv.pos.x,sv.pos.z):0; player.position.set(sv.pos.x,sy,sv.pos.z); }
     S.savedBuilds = sv.builds||[]; S.savedPos = sv.pos||null;
     writeLocal({ ...sv, version:SAVE_VERSION });
     if(S.started) refreshHUD();
@@ -3389,8 +3389,13 @@ function spawnVehicleAtParking(v){
     boat:[DOCK_POS.x+15,DOCK_POS.z+7,Math.PI/2],
     plane:[HANGAR_POS.x+14,HANGAR_POS.z+12,Math.PI/2]};
   const [x,z,r]=spots[v.kind];
-  v.group.position.set(x,v.kind==='boat'?.08:v.kind==='plane'?.55:groundH(x,z),z);
-  v.group.rotation.set(0,r,0); v.speed=0; v.alt=0; v.pitch=0; v.roll=0; v.vy=0;
+  v.group.rotation.set(0,r,0);
+  if(v.kind==='boat') v.group.position.set(x,.08,z);
+  else if(v.kind==='plane') v.group.position.set(x,.67,z);
+  else { const pose=vehicleGroundPose(v,x,z,r);
+    v.group.position.set(x,pose.y,z);
+    v.group.rotation.x=pose.pitch; v.group.rotation.z=pose.roll; }
+  v.speed=0; v.alt=0; v.pitch=0; v.roll=0; v.vy=0;
 }
 
 
@@ -3508,7 +3513,7 @@ function refreshGhost(){
   if(S.buildMode){ ghost=makePiece(S.buildSel,true); scene.add(ghost); }
 }
 function addPlaced(type,x,z,rot,announce=true){
-  const g=makePiece(type); g.position.set(x,groundH(x,z)+(type==='roof'?2.55:0),z); g.rotation.y=rot;
+  const g=makePiece(type); const baseY=typeof surfaceH==='function'?surfaceH(x,z):groundH(x,z); g.position.set(x,(type==='floor'?groundH(x,z):baseY)+(type==='roof'?2.55:0),z); g.rotation.y=rot;
   scene.add(g); placed.push({type,group:g,rot});
   if(announce) netSend({type:'build',piece:type,x:+x.toFixed(2),z:+z.toFixed(2),rot:+rot.toFixed(3),
     text:`${S.name} 蓋了${BUILD_DEFS[type].name}`});
@@ -3532,6 +3537,251 @@ BODY_FACILITIES.forEach(f=>{
   if(f.kind==='treadmill') g.rotation.y=Math.PI;
   scene.add(g);
 });
+
+
+// ---------- collision / surface height (1.9.3 穿模 fix) ----------
+// Before: no colliders at all and ground height = terrain only, so feet /
+// wheels sank into pads & floors and the camera clipped through structures.
+// Now: surfaceH() = terrain + walkable platforms (parking pad, garden,
+// runway, dock, bathroom/gym mats, placed floors/beds/tables);
+// resolveCollisions() pushes the player out of solid things;
+// cameraCollide() pulls the third-person camera in before geometry.
+const PARKING_BASE_Y=groundH(PARKING_POS.x,PARKING_POS.z);
+const GARDEN_BASE_Y=groundH(GARDEN_POS.x,GARDEN_POS.z);
+const BATH_BASE_Y=groundH(-10.5,-8.2), GYM_BASE_Y=groundH(12.8,14.6),
+      TOWNGYM_BASE_Y=groundH(144,157);
+const PIECE_FOOTPRINT={wall:[1.5,.17],window:[1.5,.17],door:[1.5,.17],
+  fence:[1.5,.1],table:[.9,.6],bed:[.8,1.3],gardenBed:[1.3,1.15],
+  toilet:[.45,.6],shower:[.8,.8],sink:[.6,.45],treadmill:[.55,1.2],
+  benchPress:[.6,1.1],dumbbells:[.9,.5],lamp:[.2,.2]};
+function inRectXZ(x,z,cx,cz,hw,hd,rot=0){
+  let dx=x-cx,dz=z-cz;
+  if(rot){ const c=Math.cos(-rot),sn=Math.sin(-rot);
+    const lx=dx*c-dz*sn,lz=dx*sn+dz*c; dx=lx;dz=lz; }
+  return Math.abs(dx)<=hw&&Math.abs(dz)<=hd;
+}
+function surfaceH(x,z){
+  let h=groundH(x,z);
+  if(inRectXZ(x,z,PARKING_POS.x,PARKING_POS.z,7.5,5.5))
+    h=Math.max(h,PARKING_BASE_Y+.14);                    // 停車地坪頂面
+  if(inRectXZ(x,z,GARDEN_POS.x,GARDEN_POS.z,7.25,5.5)){
+    h=Math.max(h,GARDEN_BASE_Y+.11);                     // 菜園地坪
+    for(let i=0;i<12;i++){ const pp=plotPos(i);
+      if(inRectXZ(x,z,pp.x,pp.z,1.25,1.1))
+        h=Math.max(h,GARDEN_BASE_Y+.37); }               // 菜畦土面
+  }
+  if(Math.abs(x-RUNWAY.x)<=RUNWAY.len/2&&Math.abs(z-RUNWAY.z)<=RUNWAY.wid/2)
+    h=Math.max(h,.67);                                   // 跑道面 (.55+.12)
+  if(inRectXZ(x,z,DOCK_POS.x+8.5,DOCK_POS.z,9.5,1.5))
+    h=Math.max(h,.64);                                   // 碼頭棧橋面
+  if(inRectXZ(x,z,-10.5,-8.2,3.2,2.3)) h=Math.max(h,BATH_BASE_Y+.16);
+  if(inRectXZ(x,z,12.8,14.6,3.1,2.6)) h=Math.max(h,GYM_BASE_Y+.12);
+  if(inRectXZ(x,z,144,157,4,3)) h=Math.max(h,TOWNGYM_BASE_Y+.12);
+  for(const pc of placed){
+    const px=pc.group.position.x,pz=pc.group.position.z;
+    if(Math.abs(px-x)>2.4||Math.abs(pz-z)>2.4) continue;
+    if(pc.type==='floor'&&inRectXZ(x,z,px,pz,1.5,1.5,pc.rot))
+      h=Math.max(h,pc.group.position.y+.18);
+    else if(pc.type==='bed'&&inRectXZ(x,z,px,pz,.75,1.25,pc.rot))
+      h=Math.max(h,pc.group.position.y+.67);
+    else if(pc.type==='table'&&inRectXZ(x,z,px,pz,.85,.52,pc.rot))
+      h=Math.max(h,pc.group.position.y+.83);
+  }
+  return h;
+}
+// Solid colliders: {x,z,r} circles or {x,z,hw,hd,rot} boxes, y0..y1 height span
+const STATIC_COLLIDERS=[];
+{
+  const addC=(x,z,r,y0,y1)=>STATIC_COLLIDERS.push({x,z,r,y0,y1});
+  const addB=(x,z,hw,hd,rot,y0,y1)=>STATIC_COLLIDERS.push({x,z,hw,hd,rot:rot||0,y0,y1});
+  // parking canopy posts + tool cabinet + tire stack; canopy slab (camera)
+  [[-6.8,-4.6],[3.2,-4.6],[-6.8,4.6],[3.2,4.6]].forEach(([x,z])=>
+    addC(PARKING_POS.x+x,PARKING_POS.z+z,.24,PARKING_BASE_Y,PARKING_BASE_Y+3.6));
+  addB(PARKING_POS.x+6.2,PARKING_POS.z-4.4,1.1,.4,0,PARKING_BASE_Y,PARKING_BASE_Y+1.6);
+  addC(PARKING_POS.x+6.4,PARKING_POS.z-2.6,.55,PARKING_BASE_Y,PARKING_BASE_Y+1.1);
+  addB(PARKING_POS.x-1.8,PARKING_POS.z,5.5,5,0,PARKING_BASE_Y+3.55,PARKING_BASE_Y+3.9);
+  addC(campfirePos.x,campfirePos.z,.95,campfirePos.y,campfirePos.y+1.1);
+  // bathroom walls (open front stays open)
+  addB(-10.5,-10.45,3.2,.12,0,BATH_BASE_Y,BATH_BASE_Y+2.6);
+  addB(-13.65,-8.2,.12,2.3,0,BATH_BASE_Y,BATH_BASE_Y+2.6);
+  addB(-10.5,-8.2,3.3,2.4,0,BATH_BASE_Y+2.6,BATH_BASE_Y+2.85);
+  // body facilities are solid furniture
+  for(const f of BODY_FACILITIES){ const fp=PIECE_FOOTPRINT[f.kind]||[.6,.6];
+    addB(f.x,f.z,fp[0],fp[1],f.kind==='treadmill'?Math.PI:0,
+      groundH(f.x,f.z),groundH(f.x,f.z)+1.6); }
+  // gas stations: pumps + shop + canopy posts (rotated groups)
+  for(const gs of GAS_STATIONS){ const rot=gs.x>100?2.2:-.4, by=groundH(gs.x,gs.z);
+    const local=(lx,lz)=>[gs.x+lx*Math.cos(rot)+lz*Math.sin(rot),
+                           gs.z-lx*Math.sin(rot)+lz*Math.cos(rot)];
+    [-2.6,0,2.6].forEach(lx=>{ const [wx,wz]=local(lx,0);
+      addB(wx,wz,.42,.32,rot,by,by+1.4); });
+    const [sx,sz]=local(0,-6.4); addB(sx,sz,2.5,1.8,rot,by,by+2.9);
+    [[-4.8,-3.2],[4.8,-3.2],[-4.8,3.2],[4.8,3.2]].forEach(([lx,lz])=>{
+      const [wx,wz]=local(lx,lz); addC(wx,wz,.22,by,by+4.4); });
+    addB(gs.x,gs.z,5.5,4,rot,by+4.1,by+4.8);
+  }
+  // dock hut + hangar
+  addB(DOCK_POS.x-4,DOCK_POS.z+4.6,2.75,2,0,0,2.7);
+  addB(HANGAR_POS.x,HANGAR_POS.z,8.5,6.5,0,.55,6.1);
+}
+let _dynCache=null,_dynCacheAt=0;
+function dynamicColliders(){
+  const now=performance.now();
+  if(_dynCache&&now-_dynCacheAt<220) return _dynCache;
+  const out=[];
+  for(const h of harvestables){ if(h.hp<=0) continue;
+    out.push({x:h.group.position.x,z:h.group.position.z,
+      r:h.kind==='tree'?.42:h.r*.72,
+      y0:h.group.position.y,y1:h.group.position.y+(h.kind==='tree'?2.6:1.4)}); }
+  for(const pc of placed){ const fp=PIECE_FOOTPRINT[pc.type]; if(!fp) continue;
+    // beds/tables are standable surfaces, not walls (surfaceH handles them)
+    if(pc.type==='bed'||pc.type==='table') continue;
+    out.push({x:pc.group.position.x,z:pc.group.position.z,hw:fp[0],hd:fp[1],
+      rot:pc.rot||0,y0:pc.group.position.y,
+      y1:pc.group.position.y+(pc.type==='fence'?1.05:2.7)}); }
+  for(const v of vehicles){ if(S.vehicle===v) continue;
+    const r=v.kind==='truck'?2.6:v.kind==='boat'?3.4:v.kind==='plane'?2.4
+      :v.kind==='car'?1.55:.62;
+    out.push({x:v.group.position.x,z:v.group.position.z,r,
+      y0:v.group.position.y,y1:v.group.position.y+(v.kind==='truck'?3.4:1.7)}); }
+  _dynCache=out; _dynCacheAt=now;
+  return out;
+}
+const PLAYER_R=.36;
+function pushOutOf(pos,c,feetY){
+  if(feetY>=c.y1-.25) return false;        // standing on top of it: fine
+  if(feetY+1.7<=c.y0+.1) return false;     // entirely below it (canopy/roof)
+  if(c.r!==undefined){
+    const dx=pos.x-c.x,dz=pos.z-c.z,d=Math.hypot(dx,dz),min=c.r+PLAYER_R;
+    if(d<min){ const k=d>.001?min/d:0;
+      pos.x=d>.001?c.x+dx*k:c.x+min; pos.z=d>.001?c.z+dz*k:c.z; return true; }
+    return false;
+  }
+  // oriented box: work in local space, push along smallest penetration
+  let dx=pos.x-c.x,dz=pos.z-c.z;
+  const cs=Math.cos(-(c.rot||0)),sn=Math.sin(-(c.rot||0));
+  let lx=dx*cs-dz*sn,lz=dx*sn+dz*cs;
+  const px=c.hw+PLAYER_R-Math.abs(lx),pz=c.hd+PLAYER_R-Math.abs(lz);
+  if(px<=0||pz<=0) return false;
+  if(px<pz) lx=(lx>=0?1:-1)*(c.hw+PLAYER_R);
+  else lz=(lz>=0?1:-1)*(c.hd+PLAYER_R);
+  const bc=Math.cos(c.rot||0),bs=Math.sin(c.rot||0);
+  pos.x=c.x+lx*bc-lz*bs; pos.z=c.z+lx*bs+lz*bc;
+  return true;
+}
+function resolveCollisions(pos,feetY){
+  for(let pass=0;pass<2;pass++){
+    for(const c of STATIC_COLLIDERS){
+      if(Math.abs(c.x-pos.x)>14||Math.abs(c.z-pos.z)>14) continue;
+      pushOutOf(pos,c,feetY);
+    }
+    for(const c of dynamicColliders()){
+      if(Math.abs(c.x-pos.x)>8||Math.abs(c.z-pos.z)>8) continue;
+      pushOutOf(pos,c,feetY);
+    }
+  }
+}
+function pointBlocked(x,y,z,pad=0){
+  if(y<surfaceH(x,z)+.3) return true;
+  const test={x,z};
+  for(const c of STATIC_COLLIDERS){
+    if(Math.abs(c.x-x)>14||Math.abs(c.z-z)>14) continue;
+    if(y>c.y0-pad&&y<c.y1+pad){
+      const save={...test};
+      if(pushOutOf(test,{...c,r:c.r!==undefined?c.r+pad:undefined,
+        hw:c.hw!==undefined?c.hw+pad:undefined,
+        hd:c.hd!==undefined?c.hd+pad:undefined},y-1.0)) return true;
+      test.x=save.x;test.z=save.z;
+    }
+  }
+  for(const c of dynamicColliders()){
+    if(Math.abs(c.x-x)>8||Math.abs(c.z-z)>8) continue;
+    if(y>c.y0-pad&&y<c.y1+pad){
+      const t2={x,z};
+      if(pushOutOf(t2,{...c,r:c.r!==undefined?c.r+pad:undefined,
+        hw:c.hw!==undefined?c.hw+pad:undefined,
+        hd:c.hd!==undefined?c.hd+pad:undefined},y-1.0)) return true;
+    }
+  }
+  return false;
+}
+// Pull camera in along target->desired until the segment is clear of
+// geometry (sphere-cast approximated by padded point sampling + refine).
+function cameraCollide(target,desired){
+  const dir=desired.clone().sub(target),dist=dir.length();
+  if(dist<.01) return desired;
+  dir.divideScalar(dist);
+  let clear=dist;
+  const steps=28;
+  for(let i=2;i<=steps;i++){
+    const t=dist*i/steps;
+    const px=target.x+dir.x*t,py=target.y+dir.y*t,pz=target.z+dir.z*t;
+    if(pointBlocked(px,py,pz,.32)){ clear=Math.max(.85,dist*(i-1)/steps-.15); break; }
+  }
+  const out=target.clone().addScaledVector(dir,clear);
+  out.y=Math.max(out.y,surfaceH(out.x,out.z)+.45);
+  return out;
+}
+// Find a nearby spot that is not inside anything (spawn/respawn/exit vehicle)
+function safeSpot(x,z){
+  const pos={x,z};
+  resolveCollisions(pos,surfaceH(x,z));
+  if(!pointBlocked(pos.x,surfaceH(pos.x,pos.z)+.9,pos.z,0))
+    return {x:pos.x,z:pos.z,y:surfaceH(pos.x,pos.z)};
+  for(let r=1.2;r<=7;r+=1.2) for(let i=0;i<10;i++){
+    const a=i/10*Math.PI*2,tx=x+Math.cos(a)*r,tz=z+Math.sin(a)*r;
+    const cand={x:tx,z:tz}; resolveCollisions(cand,surfaceH(tx,tz));
+    if(!pointBlocked(cand.x,surfaceH(cand.x,cand.z)+.9,cand.z,0))
+      return {x:cand.x,z:cand.z,y:surfaceH(cand.x,cand.z)};
+  }
+  return {x:0,z:2,y:surfaceH(0,2)};
+}
+// Vehicle ground pose from 4 wheel contact points (slopes/pads: no sinking)
+function vehicleGroundPose(v,x,z,rot){
+  const dims=v.kind==='truck'?[.95,2.6,-2.9]:v.kind==='car'?[.78,1.45,-1.45]
+    :v.kind==='moto'?[0,.72,-.72]:[.8,1.6,-1.6];
+  const [hw,fz,rz]=dims,cs=Math.cos(rot),sn=Math.sin(rot);
+  const at=(lx,lz)=>surfaceH(x+lx*cs+lz*sn,z-lx*sn+lz*cs);
+  const fl=at(-hw,fz),fr=at(hw,fz),rl=at(-hw,rz),rr=at(hw,rz);
+  return {y:(fl+fr+rl+rr)/4,
+    pitch:Math.atan2(((rl+rr)/2)-((fl+fr)/2),fz-rz),
+    roll:Math.atan2(((fr+rr)/2)-((fl+rl)/2),Math.max(.4,hw*2))};
+}
+function canPlacePiece(type,x,z,rot){
+  const fp=PIECE_FOOTPRINT[type];
+  if(Math.hypot(x-player.position.x,z-player.position.z)<1.1)
+    return {ok:false,why:'太靠近你了，退後一點再蓋'};
+  for(const v of vehicles)
+    if(Math.hypot(x-v.group.position.x,z-v.group.position.z)<2.2)
+      return {ok:false,why:'那裡有車，先把車開走'};
+  if(type==='floor'||type==='roof') return {ok:true};
+  for(const pc of placed){
+    if(pc.type==='floor'||pc.type==='roof') continue;
+    const d=Math.hypot(x-pc.group.position.x,z-pc.group.position.z);
+    const other=PIECE_FOOTPRINT[pc.type]||[.6,.6];
+    const minD=Math.min(fp?fp[0]+other[0]:1.2,1.9);
+    if(d<minD*.72) return {ok:false,why:'跟已經蓋的東西重疊了'};
+  }
+  for(const h of harvestables){ if(h.hp<=0) continue;
+    if(Math.hypot(x-h.group.position.x,z-h.group.position.z)<1.2)
+      return {ok:false,why:'那裡有樹/石頭，先清掉再蓋'}; }
+  if(inRectXZ(x,z,PARKING_POS.x,PARKING_POS.z,7.5,5.5))
+    return {ok:false,why:'停車區不能蓋東西'};
+  return {ok:true};
+}
+// initial placement fixes: player/partner/vehicles sit ON surfaces, not in them
+{
+  const sp=safeSpot(player.position.x,player.position.z);
+  player.position.set(sp.x,sp.y,sp.z);
+  partner.position.y=surfaceH(partner.position.x,partner.position.z);
+  for(const v of vehicles){
+    if(v.kind==='boat'||v.kind==='plane') continue;
+    const pose=vehicleGroundPose(v,v.group.position.x,v.group.position.z,
+      v.group.rotation.y);
+    v.group.position.y=pose.y; v.group.rotation.x=pose.pitch;
+    v.group.rotation.z=pose.roll;
+  }
+}
 
 // ---------- audio (tiny synth) ----------
 let audioCtx=null;
@@ -5010,9 +5260,10 @@ function interact(){
     S.vehicle=null; S.seatbelt=false;
     stance='stand'; adsTouch=false; sprintTouch=false; vy=0; airborne=false;
     player.visible=true;
-    const sideDist=v.kind==='boat'?3.4:v.kind==='plane'?2.6:1.6;
+    const sideDist=v.kind==='boat'?3.4:v.kind==='plane'?2.6:1.9;
     const side=new THREE.Vector3(sideDist,0,0).applyAxisAngle(new THREE.Vector3(0,1,0),v.group.rotation.y);
-    player.position.copy(v.group.position).add(side);
+    const exitSpot=safeSpot(v.group.position.x+side.x,v.group.position.z+side.z);
+    player.position.set(exitSpot.x,exitSpot.y,exitSpot.z);
     engineSound(false); S.indicator=0;
     toast(`下車了，兜風愉快 🌤️`); save(); return;
   }
@@ -5163,6 +5414,8 @@ function placePiece(){
   if(!canAfford(def.cost)){ const miss=missingMaterials(def.cost);
     toast(`材料不夠：需要 ${costTextPlain(def.cost)}`,3600); beep(200,.15);
     if(miss.length) showMaterialHint(miss[0]); return; }
+  const placeCheck=canPlacePiece(S.buildSel,ghost.position.x,ghost.position.z,S.buildRot);
+  if(!placeCheck.ok){ toast(`🚫 ${placeCheck.why}`,3200); beep(200,.15); return; }
   payCost(def.cost);
   addPlaced(S.buildSel,ghost.position.x,ghost.position.z,S.buildRot);
   beep(440,.12,'triangle',.08);
@@ -6151,7 +6404,7 @@ function die(reason=''){
   S.energy=Math.max(S.energy,50); S.toiletNeed=Math.max(S.toiletNeed,55);
   S.injuries={bleeding:0,fracture:0,burn:0};
   const rp=respawnPoint();
-  player.position.set(rp.x,groundH(rp.x,rp.z),rp.z);
+  const rsp=safeSpot(rp.x,rp.z); player.position.set(rsp.x,rsp.y,rsp.z);
   toast(`😵 ${reason||'你出事了'}…你在${rp.bed?'自己的床':'營火旁'}醒來。`
     +(S.dropBag?'背包掉在原地，1 小時內回去撿（地圖 🎒 標記），夥伴也能幫你撿。'
       :'背包是空的，沒掉東西。')
@@ -6833,9 +7086,11 @@ function updateVehicle(dt,ix,iz,t){
       g.rotation.z=Math.sin(t*31)*.012; // flat-tire vibration
     g.position.x+=Math.sin(g.rotation.y)*v.speed*dt;
     g.position.z+=Math.cos(g.rotation.y)*v.speed*dt;
-    g.position.y=groundH(g.position.x,g.position.z)+(v.kind==='car'?.02:0);
-    const ahead=groundH(g.position.x+Math.sin(g.rotation.y)*2.4,g.position.z+Math.cos(g.rotation.y)*2.4);
-    g.rotation.x=THREE.MathUtils.lerp(g.rotation.x,clamp((g.position.y-ahead)*.2,-.3,.3),.1);
+    const vPose=vehicleGroundPose(v,g.position.x,g.position.z,g.rotation.y);
+    g.position.y=vPose.y;
+    g.rotation.x=THREE.MathUtils.lerp(g.rotation.x,clamp(vPose.pitch,-.42,.42),.18);
+    if(v.kind!=='moto')
+      g.rotation.z=THREE.MathUtils.lerp(g.rotation.z,clamp(vPose.roll,-.35,.35),.18);
     g.userData.wheels.forEach((w,i)=>{ w.rotation.x+=v.speed*dt/v.wheelR;
       if(v.kind!=='moto'&&i<2) w.rotation.y=v.steer*.55; });
     // collisions with trees/rocks/buildings at speed
@@ -7002,6 +7257,7 @@ function update(dt){
   const inputLen=Math.min(1,Math.hypot(ix,iz));
   let playerSpeed=0;
 
+  const prevPX=player.position.x,prevPZ=player.position.z,prevPY=player.position.y;
   if(S.vehicle){
     playerSpeed=updateVehicle(dt,ix,iz,t);
   } else {
@@ -7049,8 +7305,13 @@ function update(dt){
     }
     const dC=Math.hypot(player.position.x,player.position.z);
     if(dC>WORLD_R){ player.position.x*=WORLD_R/dC; player.position.z*=WORLD_R/dC; }
-    // vertical physics: jump / gravity / landing (cliff falls still hurt)
-    const groundY=groundH(player.position.x,player.position.z);
+    // steep step / wall of terrain: don't teleport up cliffs or into pads
+    if(!airborne&&surfaceH(player.position.x,player.position.z)>prevPY+.95){
+      player.position.x=prevPX; player.position.z=prevPZ; }
+    // collision: push out of trees/walls/vehicles/structures (no 穿模)
+    resolveCollisions(player.position,player.position.y);
+    // vertical physics: jump / gravity / landing on terrain OR platforms
+    const groundY=surfaceH(player.position.x,player.position.z);
     if(airborne||player.position.y>groundY+.02){
       airborne=true; vy-=13.5*dt; player.position.y+=vy*dt;
       if(player.position.y<=groundY){
@@ -7101,7 +7362,8 @@ function update(dt){
     let pSpeed=0;
     if(dd>1.5){ partner.position.x+=dx/dd*sp*dt; partner.position.z+=dz/dd*sp*dt;
       partner.rotation.y=Math.atan2(dx,dz); pSpeed=sp; }
-    partner.position.y=groundH(partner.position.x,partner.position.z);
+    resolveCollisions(partner.position,partner.position.y);
+    partner.position.y=surfaceH(partner.position.x,partner.position.z);
     animatePerson(partner,pSpeed,dt,false);
   }
   remotes.forEach(av=>{ // smooth toward last synced position (~8Hz updates)
@@ -7187,7 +7449,7 @@ function update(dt){
       a.group.rotation.y=a.dir;
     }
     a.phase+=dt*(2+a.speed*1.6);
-    a.group.position.y=groundH(a.group.position.x,a.group.position.z)
+    a.group.position.y=surfaceH(a.group.position.x,a.group.position.z)
       +(a.kind==='rabbit'?Math.abs(Math.sin(a.phase*1.7))*.16*clamp(a.speed/3,0,1):0);
     a.legs.forEach((leg,i)=>leg.rotation.x=Math.sin(a.phase+(i%2?Math.PI:0)+(i>1?Math.PI:0))*clamp(a.speed/6,0,1)*.8);
     if(a.state==='graze'&&a.kind==='deer') a.group.rotation.x=Math.sin(t*.7+a.phase)*.05+.06;
@@ -7212,9 +7474,10 @@ function update(dt){
     const fwd=new THREE.Vector3(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y));
     const gx=Math.round((player.position.x+fwd.x*4.6)/1.5)*1.5;
     const gz=Math.round((player.position.z+fwd.z*4.6)/1.5)*1.5;
-    ghost.position.set(gx,groundH(gx,gz)+(S.buildSel==='roof'?2.55:0),gz);
+    ghost.position.set(gx,(S.buildSel==='floor'?groundH(gx,gz):surfaceH(gx,gz))+(S.buildSel==='roof'?2.55:0),gz);
     ghost.rotation.y=S.buildRot;
-    const ok=canAfford(BUILD_DEFS[S.buildSel].cost);
+    const ok=canAfford(BUILD_DEFS[S.buildSel].cost)
+      &&canPlacePiece(S.buildSel,gx,gz,S.buildRot).ok;
     ghost.traverse(o=>{ if(o.isMesh) o.material.color.set(ok?0x7dffb0:0xff7d7d); });
   }
 
@@ -7264,8 +7527,14 @@ function update(dt){
       focus.x+Math.sin(camYaw)*Math.cos(camPitch)*dist,
       focus.y+stanceH+Math.sin(camPitch)*dist,
       focus.z+Math.cos(camYaw)*Math.cos(camPitch)*dist);
-    desired.y=Math.max(desired.y,groundH(desired.x,desired.z)+.7);
-    camera.position.lerp(desired,1-Math.pow(.0001,dt));
+    desired.y=Math.max(desired.y,surfaceH(desired.x,desired.z)+.7);
+    const clearDesired=cameraCollide(camTarget,desired);
+    camera.position.lerp(clearDesired,1-Math.pow(.0001,dt));
+    // never end a frame inside geometry even while lerping around corners
+    if(pointBlocked(camera.position.x,camera.position.y,camera.position.z,.25))
+      camera.position.copy(cameraCollide(camTarget,camera.position.clone()));
+    camera.position.y=Math.max(camera.position.y,
+      surfaceH(camera.position.x,camera.position.z)+.45);
     camera.lookAt(camTarget);
   }
 
@@ -7611,7 +7880,7 @@ window.__dawnStartGame=startGame;
 $('startBtn').onclick=startGame;
 if(window.__dawnBoot){ window.__dawnBoot.ready=true;
   if(window.__dawnBoot.pendingStart) startGame(); }
-window.__dawnHome={S,player,partner,vehicles,bodyMood,staminaMax,drinkWater,workout,bodyIcon,BODY_FACILITIES,injure,treatInjury,die,recoverDropBag,NAV,setDestination,cancelNavigation,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS,VEHICLE_MODELS,MOD_DEFS,PAINTS,CROPS,
+window.__dawnHome={S,player,partner,vehicles,surfaceH,resolveCollisions,cameraCollide,safeSpot,canPlacePiece,vehicleGroundPose,pointBlocked,bodyMood,staminaMax,drinkWater,workout,bodyIcon,BODY_FACILITIES,injure,treatInjury,die,recoverDropBag,NAV,setDestination,cancelNavigation,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS,VEHICLE_MODELS,MOD_DEFS,PAINTS,CROPS,
   openGarage,garageRender,openGarden,gardenRender,loots,spawnLoot,pickupLoot,nearestLoot,
   cropStage,refreshGardenVisuals,gardenPlotCount,PARKING_POS,GARDEN_POS,modsFor,
   rebuildVehicle,refreshAllVehicles,vehicleStorageCapacity,
