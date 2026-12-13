@@ -43,6 +43,36 @@ const BENCHES = [{x:7.5,z:9.5,name:'家園工作台'},{x:146,z:136,name:'小鎮�
 const SAVE_KEY = 'dawn-home-save-v1'; // key kept across versions: updates never wipe it
 const SAVE_VERSION = 7;
 const AUTH_KEY = 'dawn-home-auth-v1';
+// __PURE_BUILD_START__ (no DOM/THREE: extracted by tests/build-demolish.test.mjs)
+// 1.9.4: every placed piece gets a stable id + owner, demolished ids are
+// kept as tombstones so save-merge / co-op re-seed can never resurrect them.
+const BUILD_ID_RE=/^[A-Za-z0-9_-]{4,48}$/;
+function cleanBuildIds(raw){
+  const out=[]; const seen=new Set();
+  for(const id of Array.isArray(raw)?raw:[]){
+    const v=String(id||'');
+    if(!BUILD_ID_RE.test(v)||seen.has(v)) continue;
+    seen.add(v); out.push(v); if(out.length>=500) break;
+  }
+  return out;
+}
+function buildIdFor(type,x,z,rot){ // deterministic id for pre-1.9.4 pieces
+  const enc=v=>String(Math.round(v*100)).replace('-','m');
+  return `b_${type}_${enc(x)}_${enc(z)}_${enc(rot||0)}`.slice(0,48);
+}
+function newBuildId(){
+  return 'b_'+Date.now().toString(36)+Math.random().toString(36).slice(2,9);
+}
+// Demolish refund: half the materials back, rounded up (never zero).
+function demolishRefund(cost){
+  const out={};
+  for(const [k,v] of Object.entries(cost||{})) out[k]=Math.max(1,Math.ceil(v/2));
+  return out;
+}
+// Own pieces and legacy/shared pieces (no owner) can be demolished;
+// a partner's named pieces cannot.
+function canDemolishPiece(owner,myName){ return !owner||owner===myName; }
+// __PURE_BUILD_END__
 
 // ---------- weapons (造槍: materials are deliberately cheap/abundant) ----------
 const WEAPONS = {
@@ -440,7 +470,7 @@ const S = {
   weaponSlots:{primary:'bow',secondary:null,melee:'melee'},
   mags:cleanMags(null,WEAPONS),
   controls:cleanControlLayouts(null), quality:'auto',
-  buildMode:false, buildSel:'floor', buildRot:0,
+  buildMode:false, buildSel:'floor', buildRot:0, demolishMode:false, demolishedBuilds:[],
   vehicle:null, fishing:false, muted:false, partnerAI:true,
   camMode:'third', fuel:100, headlights:null, indicator:0,
   backpackTier:0, vehicleStorage:emptyVehicleStorage(), tutorialDone:false,
@@ -484,7 +514,7 @@ try{
       mags:cleanMags(sv.mags,WEAPONS),
       weaponSlots:cleanWeaponSlots(sv.weaponSlots,
         Array.isArray(sv.weapons)?sv.weapons:[],WEAPONS),
-      builds:sv.builds||[], pos:sv.pos||null };
+      builds:sv.builds||[], demolishedBuilds:cleanBuildIds(sv.demolishedBuilds), pos:sv.pos||null };
     if(sv.weapon==='gun'&&!localSave.weapons.includes('rifle')) localSave.weapons.push('rifle');
     if(!localSave.weapons.includes('bow')) localSave.weapons.unshift('bow');
     if(!localSave.weapons.includes('melee')) localSave.weapons.push('melee');
@@ -506,6 +536,7 @@ try{
     if(localSave.name) S.name=localSave.name;
     if(localSave.room) S.room=localSave.room;
     S.savedBuilds=localSave.builds; S.savedPos=localSave.pos;
+    S.demolishedBuilds=localSave.demolishedBuilds;
   }
 }catch(e){ S.savedBuilds=[]; }
 function collectSave(updatedAt=Date.now()){
@@ -524,8 +555,9 @@ function collectSave(updatedAt=Date.now()){
     controls:cleanControlLayouts(S.controls), quality:cleanQuality(S.quality),
     mags:cleanMags(S.mags,WEAPONS),
     weaponSlots:cleanWeaponSlots(S.weaponSlots,S.weapons,WEAPONS),
-    builds:(typeof placed!=='undefined'?placed:[]).map(p=>({type:p.type,
+    builds:(typeof placed!=='undefined'?placed:[]).map(p=>({type:p.type,id:p.id,owner:p.owner||'',
       x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:p.rot})),
+    demolishedBuilds:cleanBuildIds(S.demolishedBuilds),
     pos:(typeof player!=='undefined'&&player)
       ? {x:+player.position.x.toFixed(2),z:+player.position.z.toFixed(2)}
       : (S.savedPos||{x:0,z:2}) };
@@ -543,9 +575,13 @@ function save(urgent=false){
 function mergeSaves(a,b){
   if(!a) return b; if(!b) return a;
   const newest = (a.updatedAt||0)>=(b.updatedAt||0)?a:b;
-  const key=x=>`${x.type??x.piece}|${x.x}|${x.z}|${x.rot||0}`;
+  const demolishedBuilds=cleanBuildIds([...(a.demolishedBuilds||[]),...(b.demolishedBuilds||[])]);
+  const tomb=new Set(demolishedBuilds);
+  const key=x=>x.id||`${x.type??x.piece}|${x.x}|${x.z}|${x.rot||0}`;
   const builds=[...new Map([...(a.builds||[]),...(b.builds||[])]
-    .map(x=>({type:x.type??x.piece,x:x.x,z:x.z,rot:x.rot||0}))
+    .map(x=>({type:x.type??x.piece,id:BUILD_ID_RE.test(x.id||'')?x.id:buildIdFor(x.type??x.piece,x.x,x.z,x.rot||0),
+      owner:String(x.owner||'').slice(0,24),x:x.x,z:x.z,rot:x.rot||0}))
+    .filter(x=>!tomb.has(x.id))
     .map(x=>[key(x),x])).values()].slice(0,500);
   const inv={};
   for(const k of Object.keys(S.inv)) inv[k]=Math.max(a.inv?.[k]||0,b.inv?.[k]||0);
@@ -583,7 +619,7 @@ function mergeSaves(a,b){
       cur.fuelLeak=cur.fuelLeak||h.fuelLeak;
     }
   const other=newest===a?b:a;
-  return { ...newest, version:SAVE_VERSION, inv, builds, weapons, vehicleStorage, vehicleHealth,
+  return { ...newest, version:SAVE_VERSION, inv, builds, demolishedBuilds, weapons, vehicleStorage, vehicleHealth,
     controls:cleanControlLayouts(newest.controls||other.controls),
     quality:cleanQuality(newest.quality||other.quality),
     mags:cleanMags(newest.mags||other.mags,WEAPONS),
@@ -632,10 +668,12 @@ function applySaveData(sv){
     if(typeof player!=='undefined'&&player){ applyOutfit(player,S.outfit); setHeldWeapon(player,S.weapon); }
     if(sv.name){ S.name=sv.name; const el=$('playerName'); if(el) el.value=sv.name; }
     if(sv.room){ S.room=sv.room; const el=$('roomCode'); if(el) el.value=sv.room; }
+    S.demolishedBuilds=cleanBuildIds(sv.demolishedBuilds);
     if(typeof placed!=='undefined'){
       for(const p of placed) scene.remove(p.group);
       placed.length = 0;
-      for(const b of sv.builds||[]) if(BUILD_DEFS[b.type]) addPlaced(b.type,b.x,b.z,b.rot||0,false);
+      for(const b of sv.builds||[]) if(BUILD_DEFS[b.type])
+        addPlaced(b.type,b.x,b.z,b.rot||0,false,{id:b.id,owner:b.owner});
     }
     if(sv.pos && typeof player!=='undefined' && player){ const sy=typeof surfaceH==='function'?surfaceH(sv.pos.x,sv.pos.z):0; player.position.set(sv.pos.x,sy,sv.pos.z); }
     S.savedBuilds = sv.builds||[]; S.savedPos = sv.pos||null;
@@ -3418,6 +3456,32 @@ const BUILD_DEFS={
   benchPress:{name:'臥推椅',icon:'🏋️',cost:{wood:3,iron:3}},
   dumbbells:{name:'啞鈴架',icon:'💪',cost:{iron:4}},
 };
+// footprint half-extents [hw,hd] for the placement preview outline
+const BUILD_FOOTPRINT={floor:[1.5,1.5],roof:[1.75,1.75],wall:[1.5,.2],window:[1.5,.2],
+  door:[1.5,.2],fence:[1.5,.12],table:[.9,.6],bed:[.8,1.3],gardenBed:[1.3,1.15],
+  toilet:[.45,.6],shower:[.8,.8],sink:[.6,.45],treadmill:[.55,1.2],
+  benchPress:[.6,1.1],dumbbells:[.9,.5],lamp:[.25,.25]};
+// ground outline: translucent footprint + border + snap-grid cross lines
+function makeFootprintMark(type,color){
+  const [hw,hd]=BUILD_FOOTPRINT[type]||[.75,.75];
+  const g=new THREE.Group();
+  const fill=new THREE.Mesh(new THREE.PlaneGeometry(hw*2,hd*2),
+    new THREE.MeshBasicMaterial({color,transparent:true,opacity:.22,depthWrite:false,side:THREE.DoubleSide}));
+  fill.rotation.x=-Math.PI/2; fill.position.y=.02; g.add(fill);
+  const pts=[];
+  const seg=(x1,z1,x2,z2)=>pts.push(x1,.04,z1,x2,.04,z2);
+  seg(-hw,-hd,hw,-hd); seg(hw,-hd,hw,hd); seg(hw,hd,-hw,hd); seg(-hw,hd,-hw,-hd);
+  for(let x=-hw+0.75;x<hw-.01;x+=0.75) seg(x,-hd,x,hd);   // snap grid
+  for(let z=-hd+0.75;z<hd-.01;z+=0.75) seg(-hw,z,hw,z);
+  seg(-.22,0,.22,0); seg(0,-.22,0,.22);                   // centre cross
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+  const lines=new THREE.LineSegments(geo,
+    new THREE.LineBasicMaterial({color,transparent:true,opacity:.95}));
+  g.add(lines);
+  g.userData.mats=[fill.material,lines.material];
+  return g;
+}
 function makePiece(type,ghost=false){
   const g=new THREE.Group();
   const mat=m=>ghost?new THREE.MeshStandardMaterial({color:0x7dffb0,transparent:true,opacity:.45,roughness:.8}):m;
@@ -3510,26 +3574,130 @@ const placed=[];
 let ghost=null;
 function refreshGhost(){
   if(ghost){ scene.remove(ghost); ghost=null; }
-  if(S.buildMode){ ghost=makePiece(S.buildSel,true); scene.add(ghost); }
+  if(S.buildMode&&!S.demolishMode){
+    ghost=makePiece(S.buildSel,true);
+    const mark=makeFootprintMark(S.buildSel,0x7dffb0);
+    mark.position.y=(S.buildSel==='roof'?-2.55:0)+.03; // outline stays on the ground
+    ghost.add(mark); ghost.userData.mark=mark;
+    scene.add(ghost);
+  }
 }
-function addPlaced(type,x,z,rot,announce=true){
+function addPlaced(type,x,z,rot,announce=true,meta={}){
+  const id=BUILD_ID_RE.test(meta.id||'')?meta.id
+    :(announce?newBuildId():buildIdFor(type,x,z,rot));
+  if((S.demolishedBuilds||[]).includes(id)) return null; // tombstoned: never resurrect
+  if(placed.some(p=>p.id===id)) return null;
+  const owner=String(meta.owner??(announce?S.name:'')).slice(0,24);
   const g=makePiece(type); const baseY=typeof surfaceH==='function'?surfaceH(x,z):groundH(x,z); g.position.set(x,(type==='floor'?groundH(x,z):baseY)+(type==='roof'?2.55:0),z); g.rotation.y=rot;
-  scene.add(g); placed.push({type,group:g,rot});
-  if(announce) netSend({type:'build',piece:type,x:+x.toFixed(2),z:+z.toFixed(2),rot:+rot.toFixed(3),
+  g.userData.pieceId=id;
+  scene.add(g);
+  const piece={type,group:g,rot,id,owner};
+  placed.push(piece);
+  if(announce) netSend({type:'build',piece:type,id,owner:S.name,x:+x.toFixed(2),z:+z.toFixed(2),rot:+rot.toFixed(3),
     text:`${S.name} 蓋了${BUILD_DEFS[type].name}`});
   save(true); // building: local now, cloud right away
+  return piece;
 }
 function addRemoteBuild(b){
   if(!b||!BUILD_DEFS[b.piece]) return false;
-  const dup=placed.some(p=>p.type===b.piece
+  const id=BUILD_ID_RE.test(b.id||'')?b.id:buildIdFor(b.piece,b.x,b.z,b.rot||0);
+  if((S.demolishedBuilds||[]).includes(id)) return false;
+  const dup=placed.some(p=>p.id===id||(p.type===b.piece
     &&Math.abs(p.group.position.x-b.x)<.05&&Math.abs(p.group.position.z-b.z)<.05
-    &&Math.abs((p.rot||0)-(b.rot||0))<.05);
+    &&Math.abs((p.rot||0)-(b.rot||0))<.05));
   if(dup) return false;
-  addPlaced(b.piece,b.x,b.z,b.rot||0,false);
-  return true;
+  return !!addPlaced(b.piece,b.x,b.z,b.rot||0,false,{id,owner:b.owner||''});
+}
+// ---------- demolish （拆除） ----------
+let demolishTarget=null, demolishMark=null, pendingDemolish=null;
+function removePlaced(piece,{announce=false,refund=false}={}){
+  const i=placed.indexOf(piece); if(i<0) return false;
+  placed.splice(i,1); scene.remove(piece.group);
+  if(!S.demolishedBuilds.includes(piece.id)){
+    S.demolishedBuilds=cleanBuildIds([...S.demolishedBuilds,piece.id]);
+  }
+  if(demolishTarget===piece) demolishTarget=null;
+  if(pendingDemolish===piece) pendingDemolish=null;
+  _dynCache=null; // colliders rebuild without it
+  let refundText='';
+  if(refund){
+    const back=demolishRefund(BUILD_DEFS[piece.type].cost);
+    for(const [k,v] of Object.entries(back)) S.inv[k]=(S.inv[k]||0)+v;
+    refundText='，退回 '+costTextPlain(back);
+  }
+  if(announce) netSend({type:'demolish',piece:piece.type,id:piece.id,
+    x:+piece.group.position.x.toFixed(2),z:+piece.group.position.z.toFixed(2),
+    rot:+(piece.rot||0).toFixed(3),
+    text:`${S.name} 拆除了${BUILD_DEFS[piece.type].name}`});
+  save(true);
+  return refundText;
+}
+function findPlacedForDemolish(m){
+  if(!m) return null;
+  return placed.find(p=>m.id&&p.id===m.id)
+    ||placed.find(p=>p.type===(m.piece??m.type)
+      &&Math.abs(p.group.position.x-m.x)<.1&&Math.abs(p.group.position.z-m.z)<.1)
+    ||null;
+}
+// aim assist: nearest placed piece in front of the player (<=9m)
+function updateDemolishAim(){
+  demolishTarget=null;
+  if(S.buildMode&&S.demolishMode){
+    const fwd={x:Math.sin(player.rotation.y),z:Math.cos(player.rotation.y)};
+    let best=1e9;
+    for(const pc of placed){
+      const dx=pc.group.position.x-player.position.x;
+      const dz=pc.group.position.z-player.position.z;
+      const d=Math.hypot(dx,dz); if(d>9) continue;
+      const dot=d>.01?(dx*fwd.x+dz*fwd.z)/d:1;
+      if(dot<.3&&d>2.2) continue;
+      const score=d-dot*3;
+      if(score<best){ best=score; demolishTarget=pc; }
+    }
+  }
+  if(demolishTarget){
+    if(!demolishMark||demolishMark.userData.type!==demolishTarget.type){
+      if(demolishMark) scene.remove(demolishMark);
+      demolishMark=makeFootprintMark(demolishTarget.type,0xff5f6d);
+      demolishMark.userData.type=demolishTarget.type;
+      scene.add(demolishMark);
+    }
+    const p=demolishTarget.group.position;
+    demolishMark.position.set(p.x,(demolishTarget.type==='roof'?p.y-2.55:p.y)+.05,p.z);
+    demolishMark.rotation.y=demolishTarget.rot||0;
+    demolishMark.visible=true;
+  } else if(demolishMark) demolishMark.visible=false;
+  return demolishTarget;
+}
+function requestDemolish(piece){
+  if(!piece){ toast('🧨 先面對要拆的建築，紅框框住它再按拆除',2600); beep(200,.15); return; }
+  if(!canDemolishPiece(piece.owner,S.name)){
+    toast(`🚫 這是 ${piece.owner} 蓋的，不能拆對方的建築`,3200); beep(200,.15); return;
+  }
+  pendingDemolish=piece;
+  const def=BUILD_DEFS[piece.type];
+  const back=demolishRefund(def.cost);
+  $('demolishBody').innerHTML=`<h3>🧨 拆除 ${def.icon} ${def.name}？</h3>`
+    +`<p class="panelNote">${piece.owner?`蓋的人：${piece.owner}`:'共同建築'}`
+    +`・距離 ${Math.hypot(piece.group.position.x-player.position.x,piece.group.position.z-player.position.z).toFixed(1)} 公尺<br>`
+    +`退回一半材料：<b>${costTextPlain(back)}</b>（無條件進位）</p>`
+    +`<div class="matHintBtns"><button class="wideBtn primary" id="demolishYes">🧨 確認拆除</button>`
+    +`<button class="wideBtn" id="demolishNo">取消</button></div>`;
+  $('demolishConfirm').classList.remove('hidden');
+  $('demolishNo').onclick=()=>{ pendingDemolish=null;
+    $('demolishConfirm').classList.add('hidden'); };
+  $('demolishYes').onclick=()=>{
+    $('demolishConfirm').classList.add('hidden');
+    const target=pendingDemolish; pendingDemolish=null;
+    if(!target||!placed.includes(target)) return;
+    const refundText=removePlaced(target,{announce:true,refund:true});
+    beep(160,.18,'square',.07);
+    toast(`🧨 ${def.name} 已拆除${refundText}`,3200);
+    refreshHUD();
+  };
 }
 suppressSave = true;
-(S.savedBuilds||[]).forEach(b=>{ if(BUILD_DEFS[b.type]) addPlaced(b.type,b.x,b.z,b.rot||0,false); });
+(S.savedBuilds||[]).forEach(b=>{ if(BUILD_DEFS[b.type]) addPlaced(b.type,b.x,b.z,b.rot||0,false,{id:b.id,owner:b.owner}); });
 suppressSave = false;
 BODY_FACILITIES.forEach(f=>{
   const g=makePiece(f.kind);
@@ -3918,7 +4086,7 @@ function refreshShooterHUD(){
   const ch=$('crosshair');
   if(ch){ ch.classList.toggle('ads',isADS());
     ch.classList.toggle('reloading',reloadTimer>0);
-    ch.classList.toggle('hidden',!S.started||!!S.vehicle||S.buildMode); }
+    ch.classList.toggle('hidden',!S.started||!!S.vehicle||(S.buildMode&&!S.demolishMode)); }
   const setOn=(id,on)=>{ const el=$(id); if(el) el.classList.toggle('on',!!on); };
   setOn('btnAds',isADS()); setOn('btnCrouch',stance==='crouch');
   setOn('btnProne',stance==='prone'); setOn('btnSprint',sprintTouch);
@@ -4079,11 +4247,39 @@ document.addEventListener('click',e=>{
 },true);
 function canAfford(cost){ return Object.entries(cost).every(([k,v])=>S.inv[k]>=v); }
 function payCost(cost){ Object.entries(cost).forEach(([k,v])=>S.inv[k]-=v); }
+function refreshPlaceBtn(){
+  const bp=$('btnPlace'); if(!bp) return;
+  bp.innerHTML=S.demolishMode
+    ?'<span class="ctlIcon">🧨</span><span class="ctlLabel">拆除</span>'
+    :'<span class="ctlIcon">📌</span><span class="ctlLabel">確認放置</span>';
+  bp.classList.toggle('demolishBtn',!!S.demolishMode);
+}
+function toggleDemolish(force){
+  S.demolishMode=force!==undefined?force:!S.demolishMode;
+  if(!S.demolishMode){ demolishTarget=null; pendingDemolish=null;
+    $('demolishConfirm').classList.add('hidden');
+    if(demolishMark) demolishMark.visible=false; }
+  refreshGhost(); refreshPlaceBtn(); buildBarRender();
+  toast(S.demolishMode?'🧨 拆除模式：面對建築，紅框框住後按「拆除」或點它（退回一半材料）'
+    :'🔨 建造模式：綠框是可以放的位置',3400);
+}
 function buildBarRender(){
   const sel=BUILD_DEFS[S.buildSel];
+  if(S.demolishMode){
+    $('buildBar').innerHTML=`<div class="buildHead demolishHead"><span>🧨 拆除模式</span>`
+      +`<span class="buildCost">面對建築・紅框框住・退回一半材料</span>`
+      +`<button class="buildBtn" id="demolishOffBtn">🔨 回建造</button>`
+      +`<button class="buildBtn buildDone" id="exitBuildBtn">✓ 完成</button>`
+      +`<button class="buildBtn buildX" id="exitBuildX" aria-label="關閉建造">✕</button></div>`;
+    $('demolishOffBtn').onclick=()=>toggleDemolish(false);
+    $('exitBuildBtn').onclick=()=>toggleBuild(false);
+    $('exitBuildX').onclick=()=>toggleBuild(false);
+    return;
+  }
   $('buildBar').innerHTML=`<div class="buildHead"><span>🔨 建造：${sel.icon} ${sel.name}</span>`
     +`<span class="buildCost">${costText(sel.cost)}</span>`
     +`<button class="buildBtn" id="rotateBtn">↻ 旋轉</button>`
+    +`<button class="buildBtn demolishToggle" id="demolishBtn">🧨 拆除</button>`
     +`<button class="buildBtn buildDone" id="exitBuildBtn">✓ 完成</button>`
     +`<button class="buildBtn buildX" id="exitBuildX" aria-label="關閉建造">✕</button></div>`
     +`<div class="buildItems">`+Object.entries(BUILD_DEFS).map(([k,d],i)=>
@@ -4091,11 +4287,14 @@ function buildBarRender(){
     +`</div>`;
   document.querySelectorAll('[data-build]').forEach(b=>b.onclick=()=>{ S.buildSel=b.dataset.build; refreshGhost(); buildBarRender(); });
   $('rotateBtn').onclick=()=>{ S.buildRot+=Math.PI/4; };
+  $('demolishBtn').onclick=()=>toggleDemolish(true);
   $('exitBuildBtn').onclick=()=>toggleBuild(false);
   $('exitBuildX').onclick=()=>toggleBuild(false);
 }
 function toggleBuild(force){
   S.buildMode=force!==undefined?force:!S.buildMode;
+  if(!S.buildMode&&S.demolishMode) toggleDemolish(false);
+  $('placeHint').classList.toggle('hidden',!S.buildMode);
   $('buildBar').classList.toggle('hidden',!S.buildMode);
   $('btnPlace').classList.toggle('hidden',!S.buildMode);
   // 建造鍵 stays visible as the toggle-off (✓完成) so build mode can never trap
@@ -4106,7 +4305,8 @@ function toggleBuild(force){
   if(S.buildMode) $('hud').classList.add('showMore');
   if(S.buildMode) buildBarRender();
   refreshGhost(); refreshShooterHUD();
-  if(S.buildMode) toast('🔨 建造模式：選建材，移到想要的位置放置（R 旋轉）');
+  refreshPlaceBtn();
+  if(S.buildMode) toast('🔨 建造模式：綠框是放置位置，紅框不能放（R／↻ 旋轉，🧨 可拆除）');
 }
 // ---------- 背包 / 車輛儲物 ----------
 let bagTab='全部', bagSelected=null; // {source:'bag'|'vehicle',kind:'item'|'weapon'|'outfit',id}
@@ -4898,6 +5098,7 @@ addEventListener('keydown',e=>{
   if(k==='z'&&S.vehicle){ S.indicator=S.indicator===-1?0:-1; beep(880,.06,'square',.04); }
   else if(k==='z'&&!e.repeat) toggleProne();
   if(k==='x'&&S.vehicle){ S.indicator=S.indicator===1?0:1; beep(880,.06,'square',.04); }
+  else if(k==='x'&&S.buildMode&&!e.repeat) toggleDemolish();
   if(k==='h') $('helpPanel').classList.toggle('hidden');
   if(k==='n'){ S.muted=!S.muted; toast(S.muted?'🔇 已靜音':'🔊 音效開啟'); }
   const bi=parseInt(k)-1, bkeys=Object.keys(BUILD_DEFS);
@@ -4949,7 +5150,19 @@ renderer.domElement.addEventListener('pointermove',e=>{
 });
 const endCamDrag=e=>{
   if(e.pointerId!==camPid) return;
-  if(dragging&&S.buildMode&&dragMoved<6) placePiece();
+  if(dragging&&S.buildMode&&dragMoved<6){
+    if(S.demolishMode){
+      // tap directly on a structure to select it for demolish
+      const ndc=new THREE.Vector2((e.clientX/innerWidth)*2-1,-(e.clientY/innerHeight)*2+1);
+      const rc=new THREE.Raycaster(); rc.setFromCamera(ndc,camera);
+      const hits=rc.intersectObjects(placed.map(p=>p.group),true);
+      let picked=null;
+      if(hits.length){ let o=hits[0].object;
+        while(o&&!o.userData.pieceId) o=o.parent;
+        if(o) picked=placed.find(p=>p.id===o.userData.pieceId)||null; }
+      requestDemolish(picked||demolishTarget);
+    } else placePiece();
+  }
   dragging=false; camPid=null;
 };
 renderer.domElement.addEventListener('pointerup',endCamDrag);
@@ -5409,6 +5622,7 @@ function shoot(){
     setTimeout(()=>toast('彈匣空了，按 R / 換彈鍵換彈',1600),60);
 }
 function placePiece(){
+  if(S.buildMode&&S.demolishMode){ requestDemolish(demolishTarget); return; }
   if(!S.buildMode||!ghost) return;
   const def=BUILD_DEFS[S.buildSel];
   if(!canAfford(def.cost)){ const miss=missingMaterials(def.cost);
@@ -5548,6 +5762,13 @@ function handleNetMessage(m){
     }
   }
   else if(m.type==='build'){ if(addRemoteBuild(m)) toast('💬 '+(m.text||`${m.name||'隊友'} 蓋了東西`),3200); }
+  else if(m.type==='demolish'){
+    const target=findPlacedForDemolish(m);
+    if(m.id&&!S.demolishedBuilds.includes(m.id))
+      S.demolishedBuilds=cleanBuildIds([...S.demolishedBuilds,m.id]);
+    if(target){ removePlaced(target); toast('💬 '+(m.text||`${m.name||'隊友'} 拆除了建築`),3200); }
+    else save(true);
+  }
   else if(m.type==='builds'){ let n=0; (m.builds||[]).forEach(b=>{ if(addRemoteBuild(b)) n++; });
     if(n) toast(`🏠 ${m.name||'隊友'} 的房子同步過來了（${n} 個建築）`,3400); }
   else if(m.type==='storage'){
@@ -5579,7 +5800,7 @@ function handleNetMessage(m){
 }
 function seedBuilds(){
   if(!placed.length) return;
-  netSend({type:'builds',builds:placed.slice(0,200).map(p=>({piece:p.type,
+  netSend({type:'builds',builds:placed.slice(0,200).map(p=>({piece:p.type,id:p.id,owner:p.owner||'',
     x:+p.group.position.x.toFixed(2),z:+p.group.position.z.toFixed(2),rot:+(p.rot||0).toFixed(3)}))});
 }
 function vehicleNetFields(){
@@ -7469,16 +7690,53 @@ function update(dt){
     $('fishMarker').style.left=`calc(${(fishT*100).toFixed(1)}% - 3px)`;
   }
 
-  // ---- build ghost follows in front of player ----
-  if(S.buildMode&&ghost){
+  // ---- build ghost preview: snapped footprint in front of player ----
+  if(S.buildMode&&S.demolishMode){
+    updateDemolishAim();
+    const hint=$('placeHint');
+    if(hint){
+      const pc=demolishTarget;
+      const html=pc
+        ?`🧨 <b>${BUILD_DEFS[pc.type].icon} ${BUILD_DEFS[pc.type].name}</b>`
+          +`・${pc.owner?pc.owner+' 蓋的':'共同建築'}`
+          +`・距離 ${Math.hypot(pc.group.position.x-player.position.x,pc.group.position.z-player.position.z).toFixed(1)}m`
+          +(canDemolishPiece(pc.owner,S.name)
+            ?`・退回 ${costTextPlain(demolishRefund(BUILD_DEFS[pc.type].cost))}　按「拆除」或點它`
+            :'・<span class="hintBad">對方的建築不能拆</span>')
+        :'🧨 拆除模式：面對要拆的建築，紅框框住它（9 公尺內）';
+      if(hint._html!==html){ hint._html=html; hint.innerHTML=html; }
+      hint.classList.toggle('bad',!!pc&&!canDemolishPiece(pc.owner,S.name));
+    }
+  } else if(S.buildMode&&ghost){
     const fwd=new THREE.Vector3(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y));
-    const gx=Math.round((player.position.x+fwd.x*4.6)/1.5)*1.5;
+    const gx=Math.round((player.position.x+fwd.x*4.6)/1.5)*1.5; // snap grid 1.5m
     const gz=Math.round((player.position.z+fwd.z*4.6)/1.5)*1.5;
     ghost.position.set(gx,(S.buildSel==='floor'?groundH(gx,gz):surfaceH(gx,gz))+(S.buildSel==='roof'?2.55:0),gz);
     ghost.rotation.y=S.buildRot;
-    const ok=canAfford(BUILD_DEFS[S.buildSel].cost)
-      &&canPlacePiece(S.buildSel,gx,gz,S.buildRot).ok;
-    ghost.traverse(o=>{ if(o.isMesh) o.material.color.set(ok?0x7dffb0:0xff7d7d); });
+    const def=BUILD_DEFS[S.buildSel];
+    const afford=canAfford(def.cost);
+    const check=canPlacePiece(S.buildSel,gx,gz,S.buildRot);
+    const ok=afford&&check.ok;
+    const pulse=.4+.14*Math.sin(t*6);
+    ghost.traverse(o=>{ if(o.isMesh&&o.material&&o.material.color){
+      o.material.color.set(ok?0x7dffb0:0xff7d7d);
+      if(o.material.transparent) o.material.opacity=pulse; } });
+    if(ghost.userData.mark) for(const m of ghost.userData.mark.userData.mats)
+      m.color.set(ok?0x51ff8a:0xff5f6d);
+    const hint=$('placeHint');
+    if(hint){
+      const dist=Math.hypot(gx-player.position.x,gz-player.position.z);
+      const cost=Object.entries(def.cost)
+        .map(([k,v])=>`${INV_LABELS[k]} ${S.inv[k]||0}/${v}`).join('・');
+      const html=`${def.icon} <b>${def.name}</b> 將放在前方 ${dist.toFixed(1)}m（格線吸附）`
+        +`・材料 ${cost}・↻／R 旋轉　`
+        +(ok?'<span class="hintOk">✓ 可以放置，按「確認放置」</span>'
+          :`<span class="hintBad">✗ ${afford?check.why:'材料不夠，點材料看去哪採'}</span>`);
+      if(hint._html!==html){ hint._html=html; hint.innerHTML=html; }
+      hint.classList.toggle('bad',!ok);
+    }
+    const bp=$('btnPlace');
+    if(bp) bp.classList.toggle('placeBad',!ok);
   }
 
   // ---- prompt ----
@@ -7880,7 +8138,7 @@ window.__dawnStartGame=startGame;
 $('startBtn').onclick=startGame;
 if(window.__dawnBoot){ window.__dawnBoot.ready=true;
   if(window.__dawnBoot.pendingStart) startGame(); }
-window.__dawnHome={S,player,partner,vehicles,surfaceH,resolveCollisions,cameraCollide,safeSpot,canPlacePiece,vehicleGroundPose,pointBlocked,bodyMood,staminaMax,drinkWater,workout,bodyIcon,BODY_FACILITIES,injure,treatInjury,die,recoverDropBag,NAV,setDestination,cancelNavigation,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS,VEHICLE_MODELS,MOD_DEFS,PAINTS,CROPS,
+window.__dawnHome={S,player,partner,vehicles,surfaceH,resolveCollisions,cameraCollide,safeSpot,canPlacePiece,vehicleGroundPose,pointBlocked,bodyMood,staminaMax,drinkWater,workout,bodyIcon,BODY_FACILITIES,injure,treatInjury,die,recoverDropBag,NAV,setDestination,cancelNavigation,animals,placed,interact,shoot,eat,eatItem,gain,toggleBuild,placePiece,toggleDemolish,requestDemolish,removePlaced,updateDemolishAim,WEAPONS,OUTFITS,ZONES,equipWeapon,cycleWeapon,openCraft,openWardrobe,toggleMap,applyOutfit,currentZone,WORLD_R,toggleCamMode,horn,GAS_STATIONS,HIGHWAY,ITEM_DEFS,BACKPACK_TIERS,VEHICLE_STORAGE_SLOTS,backpackCapacity,backpackSlotsUsed,backpackFreeSlots,maxAddToBackpack,transferToVehicle,transferFromVehicle,nearestVehicleForStorage,openBackpack,openVehicleStorage,startTutorial,finishTutorial,TUTORIAL_STEPS,VEHICLE_MODELS,MOD_DEFS,PAINTS,CROPS,
   openGarage,garageRender,openGarden,gardenRender,loots,spawnLoot,pickupLoot,nearestLoot,
   cropStage,refreshGardenVisuals,gardenPlotCount,PARKING_POS,GARDEN_POS,modsFor,
   rebuildVehicle,refreshAllVehicles,vehicleStorageCapacity,

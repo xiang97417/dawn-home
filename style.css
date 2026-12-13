@@ -719,3 +719,20 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--warm);outline-o
 .panel.mapPanel #navPoiList button{flex:none;white-space:nowrap;min-height:36px;
   padding:6px 11px;font-size:13px}
 #navPoiStrip.collapsed #navPoiList{display:none}
+
+/* 1.9.4 placement preview hint + demolish */
+#placeHint{position:absolute;left:50%;transform:translateX(-50%);
+  bottom:calc(var(--safe-b) + 196px);z-index:11;pointer-events:none;
+  max-width:calc(100vw - var(--sal) - var(--sar) - 24px);text-align:center;
+  background:rgba(24,34,22,.88);border:1.5px solid rgba(125,255,176,.65);
+  border-radius:99px;padding:7px 16px;color:#eaffef;font-size:13px;font-weight:700;
+  backdrop-filter:blur(4px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#placeHint.bad{background:rgba(48,22,22,.9);border-color:rgba(255,125,125,.75);color:#ffe9e9}
+#placeHint .hintOk{color:#7dffb0}#placeHint .hintBad{color:#ff9aa5}
+#placeHint.hidden{display:none!important}
+@media(max-height:500px){#placeHint{bottom:calc(var(--safe-b) + 158px);font-size:12px;padding:5px 12px}}
+.demolishToggle{background:rgba(140,44,36,.92)!important;border-color:#ff9aa5!important;font-weight:900;min-height:44px}
+.buildHead.demolishHead{border-color:rgba(255,154,165,.7)}
+#btnPlace.demolishBtn{background:rgba(160,44,36,.92)!important;border-color:#ff9aa5!important}
+#btnPlace.placeBad{opacity:.55}
+#demolishConfirm{z-index:15;width:min(400px,calc(100vw - var(--sal) - var(--sar) - 24px))}

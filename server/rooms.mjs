@@ -10,7 +10,7 @@
 const ROOM_CODE = /^[A-Za-z0-9_-]{3,16}$/;
 const PLAYER_ID = /^[A-Za-z0-9_-]{4,32}$/;
 const BUILD_PIECES = new Set(['floor', 'wall', 'window', 'door', 'roof', 'table', 'bed', 'lamp', 'gardenBed', 'fence', 'toilet', 'shower', 'sink', 'treadmill', 'benchPress', 'dumbbells']);
-const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'storage', 'garden', 'loot', 'leave', 'dropbag', 'claimbag']);
+const MSG_TYPES = new Set(['hello', 'state', 'action', 'build', 'builds', 'demolish', 'storage', 'garden', 'loot', 'leave', 'dropbag', 'claimbag']);
 const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sniper', 'melee']);
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const WORLD_LIM = 560; // 1.8.0 world radius 520 + margin
@@ -59,15 +59,24 @@ const clampNum = (v, lo, hi) => {
 const cleanText = (v, max) => String(v ?? '')
   .replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 
+const BUILD_ID = /^[A-Za-z0-9_-]{4,48}$/;
+function legacyBuildId(piece, x, z, rot) {
+  const enc = (v) => String(Math.round(v * 100)).replace('-', 'm');
+  return `b_${piece}_${enc(x)}_${enc(z)}_${enc(rot || 0)}`.slice(0, 48);
+}
 function cleanBuild(b) {
   if (!b || typeof b !== 'object' || !BUILD_PIECES.has(b.piece ?? b.type)) return null;
   const x = clampNum(b.x, -WORLD_LIM, WORLD_LIM);
   const z = clampNum(b.z, -WORLD_LIM, WORLD_LIM);
   const rot = clampNum(b.rot ?? 0, -7, 7);
   if (x === null || z === null || rot === null) return null;
-  return { piece: b.piece ?? b.type, x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3) };
+  const piece = b.piece ?? b.type;
+  const item = { piece, x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3) };
+  item.id = BUILD_ID.test(b.id || '') ? b.id : legacyBuildId(piece, item.x, item.z, item.rot);
+  item.owner = cleanText(b.owner, 24);
+  return item;
 }
-const buildKey = (b) => `${b.piece}|${b.x}|${b.z}|${b.rot}`;
+const buildKey = (b) => b.id || `${b.piece}|${b.x}|${b.z}|${b.rot}`;
 
 // Shared vehicle trunk storage, validated + slot-capped per vehicle.
 function cleanVehicleStorage(raw) {
@@ -103,7 +112,7 @@ export function createRooms({ now = () => Date.now() } = {}) {
     let room = rooms.get(code);
     if (!room && create) {
       if (rooms.size >= MAX_ROOMS) return null;
-      room = { players: new Map(), builds: [], buildKeys: new Set(), clients: new Set(), lastActive: now(), vehicleStorage: null, garden: null, claimedLoot: new Set() };
+      room = { players: new Map(), builds: [], buildKeys: new Set(), demolished: new Set(), clients: new Set(), lastActive: now(), vehicleStorage: null, garden: null, claimedLoot: new Set() };
       rooms.set(code, room);
     }
     return room ?? null;
@@ -135,7 +144,7 @@ export function createRooms({ now = () => Date.now() } = {}) {
     for (const raw of list) {
       if (room.builds.length >= MAX_BUILDS) break;
       const b = cleanBuild(raw);
-      if (!b || room.buildKeys.has(buildKey(b))) continue;
+      if (!b || room.buildKeys.has(buildKey(b)) || room.demolished.has(b.id)) continue;
       room.buildKeys.add(buildKey(b));
       room.builds.push(b);
       added.push(b);
@@ -340,6 +349,19 @@ export function createRooms({ now = () => Date.now() } = {}) {
       if (added.length) {
         broadcast(room, { type: 'build', from, name, ...added[0],
           text: cleanText(body.text, 120) }, from);
+      }
+    } else if (type === 'demolish') {
+      const b = cleanBuild(body);
+      if (b) {
+        room.demolished.add(b.id);
+        if (room.demolished.size > 1000) room.demolished.delete(room.demolished.values().next().value);
+        const before = room.builds.length;
+        room.builds = room.builds.filter((x) => x.id !== b.id
+          && !(x.piece === b.piece && Math.abs(x.x - b.x) < 0.1 && Math.abs(x.z - b.z) < 0.1));
+        for (const x of [...room.buildKeys]) if (!room.builds.some((y) => buildKey(y) === x)) room.buildKeys.delete(x);
+        broadcast(room, { type: 'demolish', from, name, ...b,
+          text: cleanText(body.text, 120) }, from);
+        void before;
       }
     } else if (type === 'builds') {
       const list = Array.isArray(body.builds) ? body.builds.slice(0, 200) : [];

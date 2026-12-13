@@ -214,6 +214,14 @@ export function cleanSave(raw) {
   if (!version) return null;
   const inv = {};
   for (const k of INV_KEYS) inv[k] = Math.floor(clampNum(raw.inv?.[k], 0, 999_999, 0));
+  const demolishedBuilds = [];
+  const tomb = new Set();
+  for (const id of Array.isArray(raw.demolishedBuilds) ? raw.demolishedBuilds : []) {
+    const v = String(id || '');
+    if (!/^[A-Za-z0-9_-]{4,48}$/.test(v) || tomb.has(v)) continue;
+    tomb.add(v); demolishedBuilds.push(v);
+    if (demolishedBuilds.length >= 500) break;
+  }
   const builds = [];
   const seen = new Set();
   for (const b of Array.isArray(raw.builds) ? raw.builds.slice(0, 500) : []) {
@@ -223,7 +231,12 @@ export function cleanSave(raw) {
     const rot = clampNum(b.rot ?? 0, -7, 7, 0);
     if (x === null || z === null) continue;
     const item = { type, x: +x.toFixed(2), z: +z.toFixed(2), rot: +rot.toFixed(3) };
-    const key = `${type}|${item.x}|${item.z}|${item.rot}`;
+    const enc = (v) => String(Math.round(v * 100)).replace('-', 'm');
+    item.id = /^[A-Za-z0-9_-]{4,48}$/.test(b.id || '') ? b.id
+      : `b_${type}_${enc(item.x)}_${enc(item.z)}_${enc(item.rot)}`.slice(0, 48);
+    item.owner = cleanText(b.owner, 24);
+    if (tomb.has(item.id)) continue; // demolished pieces never resurrect
+    const key = item.id;
     if (seen.has(key)) continue;
     seen.add(key); builds.push(item);
   }
@@ -273,6 +286,7 @@ export function cleanSave(raw) {
     vehicleHealth: cleanVehicleHealth(raw.vehicleHealth),
     garden: cleanGarden(raw.garden),
     builds,
+    demolishedBuilds,
     pos: {
       x: +clampNum(raw.pos?.x, -560, 560, 0).toFixed(2),
       z: +clampNum(raw.pos?.z, -560, 560, 2).toFixed(2),

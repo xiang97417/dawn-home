@@ -123,7 +123,9 @@ try {
       boat: { fish: 40, repairKit: 3 }, plane: { wood: 999 },
     },
     builds: [{ type: 'floor', x: 1.5, z: 3, rot: 0 }, { type: 'wall', x: 1.5, z: 4.5, rot: 0 }, { type: 'toilet', x: 3, z: 3, rot: 0 }, { type: 'treadmill', x: 4.5, z: 3, rot: 0 },
-      { type: 'bogus', x: 0, z: 0, rot: 0 }, { type: 'floor', x: 1.5, z: 3, rot: 0 }],
+      { type: 'bogus', x: 0, z: 0, rot: 0 }, { type: 'floor', x: 1.5, z: 3, rot: 0 },
+      { type: 'bed', id: 'b_bed_test1', owner: '云卿', x: 9, z: 9, rot: 0 }],
+    demolishedBuilds: ['b_bed_test1', 'bad id!'],
     pos: { x: 5, z: -2 } };
   sv = await api('/api/save', { method: 'PUT', token, body: { save: saveV2 } });
   check('cloud save PUT revision 1', sv.status === 200 && sv.json.revision === 1, JSON.stringify(sv.json));
@@ -131,6 +133,9 @@ try {
   check('cloud save GET roundtrip (invalid/dup builds cleaned)',
     sv.json.save?.builds.length === 4 && sv.json.save.inv.wood === 30
     && sv.json.save.name === '云卿' && sv.json.save.day === 3);
+  check('demolished tombstone kept, demolished build filtered, ids assigned',
+    JSON.stringify(sv.json.save.demolishedBuilds) === JSON.stringify(['b_bed_test1'])
+    && sv.json.save.builds.every((b) => /^[A-Za-z0-9_-]{4,48}$/.test(b.id)));
   check('cloud save keeps iron/ammo/weapons/outfit (bogus weapon dropped)',
     sv.json.save.inv.iron === 7 && sv.json.save.inv.ammo === 48
     && sv.json.save.weapon === 'sniper' && sv.json.save.outfit === 'hanfu'
@@ -255,6 +260,14 @@ try {
   check('A receives B build placement', !!bd && r.json.builds === 3);
   r = await post('HOME417', { from: 'playerB2', name: '莛芸', type: 'build', piece: 'roof', x: 1, z: 2, rot: 0 });
   check('duplicate build deduped', r.json.builds === 3);
+  // demolish: B removes the roof, A is notified, re-seed cannot resurrect it
+  r = await post('HOME417', { from: 'playerB2', name: '莛芸', type: 'demolish',
+    piece: 'roof', id: bd.id, x: 1, z: 2, rot: 0, text: '莛芸 拆除了屋頂' });
+  const dm = await a.waitFor((m) => m.type === 'demolish' && m.piece === 'roof');
+  check('demolish relayed + room builds shrink', !!dm && r.json.builds === 2, JSON.stringify(r.json));
+  r = await post('HOME417', { from: 'playerA1', name: '云卿', type: 'builds',
+    builds: [{ piece: 'roof', id: bd.id, x: 1, z: 2, rot: 0 }] });
+  check('demolished build not resurrected by re-seed', r.json.builds === 2);
 
   // shared vehicle storage: A seeds, B gets it; B updates, A sees removal
   await post('HOME417', { from: 'playerA1', name: '云卿', type: 'storage', mode: 'seed',
