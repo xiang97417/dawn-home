@@ -20,7 +20,7 @@ const MAX_BUILDS = 500;
 const MAX_BODY = 16_384;
 const ITEM_STACKS = { wood:50, stone:50, iron:50, hide:20, ammo:100,
   fish:20, meat:20, berry:20, grilledFish:20, stew:20 };
-const VEHICLE_STORAGE_SLOTS = { moto:12, car:30, truck:80 }; // 機車 < 汽車 < 卡車
+const VEHICLE_STORAGE_SLOTS = { moto:40, car:100, truck:240 }; // 機車 < 汽車 < 卡車
 const ROOM_IDLE_MS = 10 * 60_000;
 const PLAYER_STALE_MS = 60_000;
 

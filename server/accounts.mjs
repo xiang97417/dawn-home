@@ -27,7 +27,7 @@ const WEAPON_IDS = new Set(['bow', 'crossbow', 'pistol', 'shotgun', 'rifle', 'sn
 const OUTFIT_IDS = new Set(['tee','hoodie','sport','denim','pajama','swim','sundress','suit','gown','cowboy','knight','pirate','maid','hanfu','hanfu2','tang','qipao','wuxia','emperor']);
 const ITEM_STACKS = { wood:50, stone:50, iron:50, hide:20, ammo:100,
   fish:20, meat:20, berry:20, grilledFish:20, stew:20 };
-const VEHICLE_STORAGE_SLOTS = { moto:12, car:30, truck:80 };
+const VEHICLE_STORAGE_SLOTS = { moto:40, car:100, truck:240 };
 const MAX_BODY = 262_144; // saves with 500 builds fit comfortably
 const SESSION_TTL_MS = 180 * 24 * 3600_000; // stay logged in ~6 months
 export const SAVE_VERSION = 4;

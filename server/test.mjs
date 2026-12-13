@@ -101,7 +101,7 @@ try {
     weapons: ['bow', 'pistol', 'sniper', 'bogus-gun'], outfit: 'hanfu', camMode: 'first', fuel: 63,
     backpackTier: 2, tutorialDone: true,
     vehicleStorage: {
-      moto: { wood: 9999, bogus: 5, weapon_pistol: 2 }, // 12 slots: wood capped 600
+      moto: { wood: 9999, bogus: 5, weapon_pistol: 2 }, // 40 slots: wood capped 2000
       car: { fish: 25, weapon_rifle: 1 },
       truck: { iron: 120, stew: 3, weapon_bow: 1, weapon_sniper: 1 },
       plane: { wood: 999 },
@@ -121,9 +121,9 @@ try {
     && JSON.stringify(sv.json.save.weapons) === JSON.stringify(['bow', 'pistol', 'sniper'])
     && sv.json.save.camMode === 'first' && sv.json.save.fuel === 63,
     JSON.stringify(sv.json.save.weapons));
-  check('cloud save keeps backpack tier/tutorial, vehicle storage validated+capped (moto 12<car 30<truck 80)',
+  check('cloud save keeps backpack tier/tutorial, vehicle storage validated+capped (moto 40<car 100<truck 240)',
     sv.json.save.backpackTier === 2 && sv.json.save.tutorialDone === true
-    && sv.json.save.vehicleStorage.moto.wood === 600
+    && sv.json.save.vehicleStorage.moto.wood === 2000
     && !('bogus' in sv.json.save.vehicleStorage.moto)
     && !('weapon_pistol' in sv.json.save.vehicleStorage.moto)
     && sv.json.save.vehicleStorage.car.fish === 25
@@ -189,11 +189,11 @@ try {
   await post('HOME417', { from: 'playerA1', name: '云卿', type: 'storage', mode: 'seed',
     vehicleStorage: { moto: { wood: 20 }, car: { fish: 5 }, truck: { iron: 99999, hack: 3 } } });
   const stor1 = await b.waitFor((m) => m.type === 'storage' && m.vehicleStorage?.car?.fish === 5);
-  check('B receives shared vehicle storage seed (truck capped 80 slots, junk dropped)',
-    !!stor1 && stor1.vehicleStorage.truck.iron === 4000 && !('hack' in stor1.vehicleStorage.truck),
+  check('B receives shared vehicle storage seed (truck capped 240 slots, junk dropped)',
+    !!stor1 && stor1.vehicleStorage.truck.iron === 12000 && !('hack' in stor1.vehicleStorage.truck),
     JSON.stringify(stor1?.vehicleStorage));
   await post('HOME417', { from: 'playerB2', name: '莛芸', type: 'storage', mode: 'update',
-    vehicleStorage: { moto: { wood: 20 }, car: {}, truck: { iron: 4000 } },
+    vehicleStorage: { moto: { wood: 20 }, car: {}, truck: { iron: 12000 } },
     text: '莛芸 從車上拿了魚 🚙' });
   const stor2 = await a.waitFor((m) => m.type === 'storage' && m.from === 'playerB2');
   check('A sees partner take from shared trunk (fish gone)',

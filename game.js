@@ -43,9 +43,11 @@ const AMMO_RECIPE = {name:'子彈 ×24', icon:'🧨', cost:{iron:1,stone:1}, gai
   desc:'一鐵一石做 24 發，便宜到不用省'};
 
 // ---------- backpack / vehicle storage ----------
-// Big grid backpack: stackable items occupy ceil(count/stack) slots,
-// each owned weapon 1 slot. Start generous (40 slots); cheap workbench
-// upgrades to 60/80/120. Vehicle trunk slots: 機車 12 < 汽車 30 < 卡車 80.
+// Grid backpack: stackable items occupy ceil(count/stack) slots, each
+// owned weapon 1 slot. Start 20 slots; cheap workbench upgrades to
+// 30/40/60. Vehicle trunk slots: 機車 40 < 汽車 100 < 卡車 240.
+// Existing saves keep overflow items (never deleted); adding is blocked
+// until used slots drop below the (smaller) capacity.
 const ITEM_DEFS = {
   wood:{name:'木材',icon:'🪵',cat:'材料',stack:50,desc:'蓋房和製作的基本材料'},
   stone:{name:'石頭',icon:'🪨',cat:'材料',stack:50,desc:'挖礦取得，蓋房和做子彈都用得到'},
@@ -60,12 +62,12 @@ const ITEM_DEFS = {
 };
 const ITEM_KEYS = Object.keys(ITEM_DEFS);
 const BACKPACK_TIERS = [
-  {name:'大背包',slots:40},
-  {name:'登山大背包',slots:60,cost:{wood:10,hide:2}},
-  {name:'遠征背包',slots:80,cost:{wood:20,iron:5,hide:4}},
-  {name:'家園巨型背包',slots:120,cost:{wood:30,iron:10,hide:6}},
+  {name:'背包',slots:20},
+  {name:'登山背包',slots:30,cost:{wood:6,hide:1}},
+  {name:'遠征大背包',slots:40,cost:{wood:12,iron:3,hide:2}},
+  {name:'家園巨型背包',slots:60,cost:{wood:20,iron:6,hide:4}},
 ];
-const VEHICLE_STORAGE_SLOTS = {moto:12,car:30,truck:80};
+const VEHICLE_STORAGE_SLOTS = {moto:40,car:100,truck:240};
 const emptyVehicleStorage = () => ({moto:{},car:{},truck:{}});
 function cleanItemCounts(raw){
   const out={};
@@ -1275,6 +1277,7 @@ function backpackSlotsUsed(){
 const backpackFreeSlots=()=>Math.max(0,backpackCapacity()-backpackSlotsUsed());
 function maxAddToBackpack(item){
   const stack=ITEM_DEFS[item]?.stack; if(!stack) return 0;
+  if(backpackSlotsUsed()>=backpackCapacity()) return 0; // overflow kept, no adding until under limit
   const cur=S.inv[item]||0;
   const remainder=cur===0?0:(stack-(cur%stack))%stack;
   return remainder+backpackFreeSlots()*stack;
@@ -1391,7 +1394,7 @@ function backpackRender(){
   const panel=$('backpackPanel'); if(!panel||panel.classList.contains('hidden')) return;
   const used=backpackSlotsUsed(), cap=backpackCapacity();
   $('backpackCap').innerHTML=`<span>🎒 ${BACKPACK_TIERS[S.backpackTier].name} <b>${used} / ${cap} 格</b></span>
-    <span>${used>=cap?'⚠️ 滿了：靠近車輛按 T 搬上車':'材料自動堆疊，武器各佔 1 格'}</span>`;
+    <span>${used>cap?'⚠️ 超出上限：物品不會消失，搬上車或用掉後才能再拿':used>=cap?'⚠️ 滿了：靠近車輛按 T 搬上車':'材料自動堆疊，武器各佔 1 格'}</span>`;
   const fill=$('backpackCapFill');
   fill.style.width=Math.min(100,used/cap*100)+'%';
   fill.className=used>=cap?'full':'';
@@ -1421,12 +1424,12 @@ function backpackRender(){
     const vCap=vehicleStorageCapacity(v.kind);
     const entries=vehicleEntries(v.kind);
     box.innerHTML=`<h4>${v.icon} ${v.name}儲物空間</h4>
-      <div id="vehicleCap"><b>${vUsed} / ${vCap} 格</b>（機車 12 ＜ 汽車 30 ＜ 卡車 80）・同房間夥伴可共用</div>
+      <div id="vehicleCap"><b>${vUsed} / ${vCap} 格</b>（機車 40 ＜ 汽車 100 ＜ 卡車 240）・同房間夥伴可共用</div>
       <div class="capBar"><div style="width:${Math.min(100,vUsed/vCap*100)}%" class="${vUsed>=vCap?'full':''}"></div></div>
       <div id="vehicleGrid">${entries.map(slotHtml).join('')
         +Array.from({length:Math.max(0,vCap-vUsed)},()=>'<div class="bagSlot empty"><span class="bagIcon">·</span>空格</div>').join('')}</div>`;
   } else {
-    box.innerHTML=`<h4>🚙 車輛儲物</h4><div class="storageHint">背包滿了不用丟東西：走到機車（12 格）、汽車（30 格）或卡車（80 格）旁邊，再開背包就能把物品搬上車放。</div>`;
+    box.innerHTML=`<h4>🚙 車輛儲物</h4><div class="storageHint">背包滿了不用丟東西：走到機車（40 格）、汽車（100 格）或卡車（240 格）旁邊，再開背包就能把物品搬上車放。</div>`;
   }
   document.querySelectorAll('[data-bag-id]').forEach(b=>b.onclick=()=>{
     bagSelected={source:b.dataset.bagSource,kind:b.dataset.bagKind,id:b.dataset.bagId};
@@ -1523,7 +1526,7 @@ const TUTORIAL_STEPS=[
   {icon:'🎒',title:'背包和製作',text:'按 I 開大背包，東西會自動堆疊。按 C 開工作台，可以造槍、做子彈，也能便宜升級更大的背包。'},
   {icon:'🏠',title:'蓋自己的家',text:'按 B 進建造模式，選地板、牆壁、屋頂等建材，移到想要的位置放置。材料不夠就先去收集。'},
   {icon:'🚗',title:'開車兜風',text:'靠近機車、汽車或卡車按 E 上車，WASD 駕駛。按 V 切換第一／第三人稱，第一人稱有歐卡式駕駛艙。'},
-  {icon:'🚙',title:'背包滿了搬上車',text:'背包滿了不用丟：走到車旁按 T，把東西搬到車上。機車 12 格、汽車 30 格、卡車 80 格，夥伴也能共用。'},
+  {icon:'🚙',title:'背包滿了搬上車',text:'背包滿了不用丟：走到車旁按 T，把東西搬到車上。機車 40 格、汽車 100 格、卡車 240 格，夥伴也能共用。'},
 ];
 let tutorialIndex=0;
 function tutorialRender(){
